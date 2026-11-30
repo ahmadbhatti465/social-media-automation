@@ -1,0 +1,31 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# node
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+
+# runtime artifacts
+media/
+*.log
+npm-debug.log*
+
+# n8n local data
+n8n/data/
+n8n/credentials/
+
+# os
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# docker
+pgdata/
+miniodata/

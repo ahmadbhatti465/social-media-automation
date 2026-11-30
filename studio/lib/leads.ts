@@ -1,0 +1,375 @@
+import * as ai from "./ai";
+import { recordCost } from "./costs";
+import { many, one, sql } from "./db";
+import { sendEmail } from "./email";
+import { getLead } from "./queries";
+import { quietHoursOk, sendSms, toE164 } from "./twilio";
+import type { Client, Lead } from "./types";
+import { startCall as vapiStartCall } from "./vapi";
+
+export interface LeadInput {
+  source?: string;
+  contact_name?: string;
+  business_name?: string;
+  email?: string;
+  phone?: string;
+  city?: string;
+  address?: string;
+  website?: string;
+  notes?: string;
+  consent_basis?: string;
+}
+
+export async function ingestLead(
+  client: Client,
+  input: LeadInput,
+): Promise<{ lead: Lead; created: boolean }> {
+  const email = (input.email || "").trim().toLowerCase();
+  const phone = input.phone ? toE164(input.phone) : "";
+  if (!email && !phone) throw new Error("a lead needs an email or phone number");
+
+  const existing = await one<Lead>(
+    `SELECT * FROM leads
+      WHERE client_id = $1
+        AND (($2 <> '' AND lower(email) = $2) OR ($3 <> '' AND phone = $3))
+      LIMIT 1`,
+    [client.id, email, phone],
+  );
+  if (existing) {
+    await sql(`UPDATE leads SET updated_at = now() WHERE id = $1`, [existing.id]);
+    return { lead: existing, created: false };
+  }
+
+  const lead = await one<Lead>(
+    `INSERT INTO leads
+       (client_id, source, contact_name, business_name, email, phone, city, address, website, notes, consent_basis, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'new')
+     RETURNING *`,
+    [
+      client.id,
+      input.source || "manual",
+      input.contact_name || "",
+      input.business_name || "",
+      email,
+      phone,
+      input.city || "",
+      input.address || "",
+      input.website || "",
+      input.notes || "",
+      input.consent_basis || "",
+    ],
+  );
+
+  await sql(
+    `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'lead_captured', $2)`,
+    [lead!.id, JSON.stringify({ source: input.source || "manual" })],
+  );
+
+  return { lead: lead!, created: true };
+}
+
+export async function scoreLead(client: Client, lead: Lead): Promise<Lead> {
+  const result = await ai.scoreLead(client, lead);
+  const updated = await one<Lead>(
+    `UPDATE leads
+        SET score = $2, score_reasons = $3,
+            status = CASE WHEN status = 'new' AND $2 >= 60 THEN 'qualified' ELSE status END
+      WHERE id = $1
+      RETURNING *`,
+    [lead.id, result.score, JSON.stringify(result.reasons)],
+  );
+  await recordCost({
+    clientId: client.id,
+    pipeline: "llm",
+    provider: "openai",
+    units: 1,
+    costUsd: 0.005,
+  });
+  return updated ?? lead;
+}
+
+export async function outreach(
+  client: Client,
+  lead: Lead,
+  channel: "email" | "sms",
+): Promise<{ channel: string; mode: string; body: string }> {
+  if (lead.dnc_at) throw new Error("lead is on do-not-call");
+
+  const copy = await ai.writeOutreach(client, lead, channel);
+
+  if (channel === "sms") {
+    if (!lead.phone) throw new Error("lead has no phone number");
+    if (!quietHoursOk(client.timezone)) throw new Error("outside quiet hours (8am–8pm)");
+    const res = await sendSms(lead.phone, copy.body);
+    await recordCost({
+      clientId: client.id,
+      pipeline: "sms",
+      provider: res.mode === "mock" ? "mock" : "twilio",
+      units: 1,
+      costUsd: res.mode === "mock" ? 0 : 0.0079,
+    });
+  } else {
+    if (!lead.email) throw new Error("lead has no email");
+    const res = await sendEmail({
+      to: lead.email,
+      subject: copy.subject || "Quick question",
+      html: `<p>${copy.body.replace(/\n/g, "<br/>")}</p>`,
+      text: copy.body,
+    });
+    await recordCost({
+      clientId: client.id,
+      pipeline: "email",
+      provider: res.mode === "mock" ? "mock" : "resend",
+      units: 1,
+      costUsd: res.mode === "mock" ? 0 : 0.001,
+    });
+  }
+
+  await sql(
+    `UPDATE leads SET status = 'contacted', last_contact_at = now() WHERE id = $1`,
+    [lead.id],
+  );
+  await sql(
+    `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, $2, $3)`,
+    [
+      lead.id,
+      channel === "sms" ? "sms_sent" : "email_sent",
+      JSON.stringify({ body: copy.body.slice(0, 500) }),
+    ],
+  );
+
+  return { channel, mode: "sent", body: copy.body };
+}
+
+export async function callQueue(client: Client, limit = 10): Promise<Lead[]> {
+  if (!quietHoursOk(client.timezone)) return [];
+  return many<Lead>(
+    `SELECT l.*
+       FROM leads l
+      WHERE l.client_id = $1
+        AND l.phone <> ''
+        AND l.dnc_at IS NULL
+        AND l.status IN ('new','qualified','contacted','replied')
+        AND (SELECT count(*) FROM calls c WHERE c.lead_id = l.id) < 2
+      ORDER BY l.score DESC, l.created_at ASC
+      LIMIT $2`,
+    [client.id, limit],
+  );
+}
+
+export async function startCall(
+  client: Client,
+  lead: Lead,
+): Promise<{ callId: string; providerCallId: string; mode: string }> {
+  if (lead.dnc_at) throw new Error("lead is on do-not-call");
+  const result = await vapiStartCall(lead, client);
+  const call = await one<{ id: string }>(
+    `INSERT INTO calls (lead_id, provider_call_id, direction, outcome)
+     VALUES ($1, $2, 'outbound', '')
+     RETURNING id`,
+    [lead.id, result.providerCallId],
+  );
+  await sql(
+    `UPDATE leads SET status = 'contacted', last_contact_at = now() WHERE id = $1`,
+    [lead.id],
+  );
+  await sql(
+    `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'call_started', $2)`,
+    [lead.id, JSON.stringify({ provider_call_id: result.providerCallId, mode: result.mode })],
+  );
+  await recordCost({
+    clientId: client.id,
+    pipeline: "voice_call",
+    provider: result.mode === "mock" ? "mock" : "vapi",
+    units: 1,
+    costUsd: 0,
+  });
+  return { callId: call!.id, providerCallId: result.providerCallId, mode: result.mode };
+}
+
+export async function markDnc(leadId: string, reason: string): Promise<void> {
+  await sql(
+    `UPDATE leads SET dnc_at = now(), status = 'dnc', notes = notes || $2 WHERE id = $1`,
+    [leadId, `\nDNC: ${reason}`],
+  );
+  await sql(
+    `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'dnc', $2)`,
+    [leadId, JSON.stringify({ reason })],
+  );
+}
+
+export async function handleCallReport(payload: Record<string, any>): Promise<void> {
+  const callData = payload.call || payload;
+  const providerId = String(callData.id || payload.callId || "");
+  if (!providerId) return;
+
+  const call = await one<{ id: string; lead_id: string }>(
+    `SELECT id, lead_id FROM calls WHERE provider_call_id = $1`,
+    [providerId],
+  );
+  if (!call) return;
+
+  const artifact = payload.artifact || {};
+  const analysis = payload.analysis || {};
+  const transcript = String(artifact.transcript || payload.transcript || "");
+  const summary = String(analysis.summary || payload.summary || "");
+  const outcome = String(analysis.outcome || payload.outcome || "");
+
+  let duration = Number(callData.durationSeconds || payload.durationSeconds || 0);
+  if (!duration && callData.startedAt && callData.endedAt) {
+    duration = Math.max(
+      0,
+      Math.round(
+        (new Date(callData.endedAt).getTime() - new Date(callData.startedAt).getTime()) / 1000,
+      ),
+    );
+  }
+
+  let finalSummary = summary;
+  let finalOutcome = outcome;
+  if (!finalSummary && transcript) {
+    const enriched = await ai.summarizeCall(transcript);
+    finalSummary = enriched.summary;
+    finalOutcome = finalOutcome || enriched.outcome;
+  }
+
+  await sql(
+    `UPDATE calls
+        SET duration_s = $2, outcome = $3, summary = $4,
+            recording_key = $5, transcript_key = $6
+      WHERE id = $1`,
+    [
+      call.id,
+      duration,
+      finalOutcome.slice(0, 40),
+      finalSummary.slice(0, 4000),
+      String(artifact.recordingUrl || ""),
+      "",
+    ],
+  );
+
+  const statusMap: Record<string, string> = {
+    booked: "booked",
+    callback: "contacted",
+    not_interested: "lost",
+    voicemail: "contacted",
+    no_answer: "contacted",
+  };
+  if (finalOutcome && statusMap[finalOutcome]) {
+    await sql(`UPDATE leads SET status = $2 WHERE id = $1`, [call.lead_id, statusMap[finalOutcome]]);
+  }
+
+  await sql(
+    `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'call_completed', $2)`,
+    [
+      call.lead_id,
+      JSON.stringify({ outcome: finalOutcome, duration_s: duration, summary: finalSummary.slice(0, 400) }),
+    ],
+  );
+
+  await recordCost({
+    clientId: null,
+    pipeline: "voice_call",
+    provider: "vapi",
+    units: Math.ceil(duration / 60),
+    costUsd: (duration / 60) * 0.12,
+    meta: { provider_call_id: providerId },
+  });
+}
+
+/** Next weekday slots. Container TZ should match the client's timezone. */
+export function availableSlots(client: Client, count = 4): Date[] {
+  const slots: Date[] = [];
+  const now = new Date();
+  for (let d = 1; d <= 10 && slots.length < count; d++) {
+    const day = new Date(now.getTime() + d * 86_400_000);
+    const weekday = day.getDay();
+    if (weekday === 0 || weekday === 6) continue;
+    for (const hour of [10, 14, 16]) {
+      if (slots.length >= count) break;
+      const slot = new Date(day);
+      slot.setHours(hour, 0, 0, 0);
+      if (slot.getTime() > now.getTime() + 3_600_000) slots.push(slot);
+    }
+  }
+  return slots;
+}
+
+export async function handleToolCalls(payload: Record<string, any>) {
+  const message = payload.message || payload;
+  const callMeta = (message.call && message.call.metadata) || {};
+  const leadId = callMeta.lead_id as string | undefined;
+  const clientId = callMeta.client_id as string | undefined;
+
+  const lead = leadId ? await getLead(leadId) : null;
+  const client = clientId
+    ? await one<Client>(`SELECT * FROM clients WHERE id = $1`, [clientId])
+    : null;
+
+  const list = message.toolCallList || message.toolCalls || [];
+  const results: { toolCallId: string; result: string }[] = [];
+
+  for (const item of list) {
+    const toolCallId = String(item.id || item.toolCallId || "");
+    const fn = item.function || {};
+    const name = String(fn.name || "");
+    let args: Record<string, any> = {};
+    try {
+      args = typeof fn.arguments === "string" ? JSON.parse(fn.arguments) : fn.arguments || {};
+    } catch {
+      args = {};
+    }
+
+    let result = "OK";
+    try {
+      if (!lead || !client) {
+        result = "I could not load the customer record.";
+      } else if (name === "get_availability") {
+        const slots = availableSlots(client, 4);
+        result =
+          slots.length === 0
+            ? "No slots open in the next two weeks."
+            : `Available: ${slots
+                .map((s) => s.toISOString())
+                .join(", ")} (ISO times)`;
+      } else if (name === "book_slot") {
+        const start = new Date(String(args.slot_start || ""));
+        if (Number.isNaN(start.getTime())) throw new Error("invalid slot_start");
+        const end = new Date(start.getTime() + 30 * 60_000);
+        await sql(
+          `INSERT INTO appointments (lead_id, type, slot_at, status, notes)
+           VALUES ($1, 'showing', $2, 'booked', $3)`,
+          [lead.id, start.toISOString(), String(args.notes || "")],
+        );
+        await sql(`UPDATE leads SET status = 'booked' WHERE id = $1`, [lead.id]);
+        await sql(
+          `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'appointment_booked', $2)`,
+          [lead.id, JSON.stringify({ slot_at: start.toISOString(), end: end.toISOString() })],
+        );
+        const confirm = `Booked for ${start.toLocaleString("en-US", { dateStyle: "full", timeStyle: "short" })}. You will get a text confirmation.`;
+        if (lead.phone) await sendSms(lead.phone, confirm);
+        result = confirm;
+      } else if (name === "send_sms_summary") {
+        if (lead.phone) await sendSms(lead.phone, String(args.message || ""));
+        result = "Text sent.";
+      } else if (name === "transfer_to_human") {
+        await sql(
+          `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'escalation', $2)`,
+          [lead.id, JSON.stringify({ reason: String(args.reason || "requested") })],
+        );
+        result = "Transferring to the agent now.";
+      } else if (name === "mark_do_not_call") {
+        await markDnc(lead.id, String(args.reason || "asked on call"));
+        result = "Marked do not call.";
+      } else {
+        result = `Unknown tool ${name}`;
+      }
+    } catch (err) {
+      result = `Tool error: ${String(err).slice(0, 200)}`;
+    }
+
+    results.push({ toolCallId, result });
+  }
+
+  return { results };
+}

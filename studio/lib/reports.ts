@@ -1,0 +1,55 @@
+import { sendEmail } from "./email";
+import { duration, money } from "./format";
+import { weeklyReport } from "./queries";
+import type { Client, WeeklyReport } from "./types";
+
+export function weeklyEmailHtml(client: Client, r: WeeklyReport): string {
+  const sources = r.leads_by_source
+    .map((s) => `${s.source.replace(/_/g, " ")} ${s.count}`)
+    .join(" · ");
+
+  return `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:600px;margin:auto;color:#1c1917">
+  <h2 style="margin-bottom:4px">Your week at a glance</h2>
+  <p style="color:#78716c;margin-top:0">${client.name} · ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}</p>
+
+  <table style="width:100%;border-collapse:collapse;margin:20px 0">
+    <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>New leads</b></td>
+        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.leads_total}</td></tr>
+    <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4;color:#57534e">by source</td>
+        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4;color:#57534e">${sources || "—"}</td></tr>
+    <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Median time to first contact</b></td>
+        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.median_first_contact_s !== null ? duration(r.median_first_contact_s) : "—"}</td></tr>
+    <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Appointments booked</b></td>
+        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.appointments_booked}</td></tr>
+    <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Listings launched</b></td>
+        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.listings_launched}</td></tr>
+    <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Assets published</b></td>
+        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.assets_published}</td></tr>
+    <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Calls</b></td>
+        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.calls_total} (${r.calls_booked} booked)</td></tr>
+    <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Platform cost</b></td>
+        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${money(r.cost_usd)}</td></tr>
+  </table>
+
+  <h3 style="margin-bottom:6px">This month</h3>
+  <p style="margin-top:0">${r.month_leads} leads → ${r.month_appointments} appointments → ${r.month_won} signed</p>
+
+  <p style="color:#a8a29e;font-size:12px;margin-top:28px">
+    ${client.brokerage} · Lic. ${client.license_no} · Equal Housing Opportunity
+  </p>
+</div>`;
+}
+
+export async function sendWeeklyReport(
+  client: Client,
+  to: string[],
+): Promise<WeeklyReport> {
+  const report = await weeklyReport(client.id);
+  await sendEmail({
+    to,
+    subject: `${client.name} — your week at a glance`,
+    html: weeklyEmailHtml(client, report),
+    text: `${report.leads_total} leads, ${report.appointments_booked} appointments, ${report.assets_published} assets published.`,
+  });
+  return report;
+}

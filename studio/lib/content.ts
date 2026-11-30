@@ -1,0 +1,356 @@
+import crypto from "node:crypto";
+
+import * as ai from "./ai";
+import { checkCompliance, ensureDisclosures } from "./compliance";
+import { recordCost } from "./costs";
+import { many, one, sql } from "./db";
+import { createPost, POSTIZ_MOCK, type PostizTarget } from "./postiz";
+import { getContent } from "./queries";
+import { renderSlideshow } from "./render";
+import { mediaUrl, putObject } from "./storage";
+import type { Client, ContentItem, MediaAsset } from "./types";
+
+const VIDEO_TYPES = new Set(["reel", "video", "story"]);
+
+async function saveMedia(
+  client: Client,
+  kind: MediaAsset["kind"],
+  ext: string,
+  contentType: string,
+  buffer: Buffer,
+  meta: Record<string, unknown> = {},
+): Promise<MediaAsset> {
+  const key = `${client.slug}/${kind}/${crypto.randomUUID()}.${ext}`;
+  await putObject(key, buffer, contentType);
+  const row = await one<MediaAsset>(
+    `INSERT INTO media_assets (client_id, kind, storage_key, provider, meta_json)
+     VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+    [client.id, kind, key, ai.MOCK_MODE ? "mock" : "openai", JSON.stringify(meta)],
+  );
+  return row!;
+}
+
+export async function ideate(
+  client: Client,
+  count = 5,
+  pillar?: string,
+): Promise<ContentItem[]> {
+  const ideas = await ai.generateIdeas(client, count);
+  const rows: ContentItem[] = [];
+  for (const idea of ideas) {
+    const row = await one<ContentItem>(
+      `INSERT INTO content_items
+         (client_id, type, status, pillar, hook, caption, script, media_prompt, platform_targets)
+       VALUES ($1, $2, 'idea', $3, $4, $5, $6, $7, $8)
+       RETURNING *`,
+      [
+        client.id,
+        idea.type,
+        pillar || idea.pillar,
+        idea.hook,
+        idea.caption,
+        idea.script,
+        idea.media_prompt,
+        idea.platforms,
+      ],
+    );
+    if (row) rows.push(row);
+  }
+  await recordCost({
+    clientId: client.id,
+    pipeline: "llm",
+    provider: "openai",
+    units: 1,
+    costUsd: 0.02 * rows.length,
+  });
+  return rows;
+}
+
+export async function produce(client: Client, id: string): Promise<ContentItem> {
+  const item = await getContent(id, client.id);
+  if (!item) throw new Error("content not found");
+
+  const copy = await ai.writeCopy(client, {
+    hook: item.hook,
+    caption: item.caption,
+    pillar: item.pillar,
+  });
+  const caption = ensureDisclosures(copy.caption, client);
+
+  let media: MediaAsset | null = null;
+  const visualPrompt =
+    item.media_prompt ||
+    `${item.hook}. ${client.brand_json?.city ?? ""} real estate editorial photography, natural light, no text.`;
+
+  try {
+    if (VIDEO_TYPES.has(item.type)) {
+      const images: Buffer[] = [];
+      if (!ai.MOCK_MODE) {
+        const still = await ai.generateImage(visualPrompt);
+        images.push(still.buffer);
+      }
+      const video = await renderSlideshow({
+        images,
+        title: item.hook,
+        subtitle: `${client.name} · ${client.brokerage}`,
+        secondsPerImage: 6,
+      });
+      media = await saveMedia(client, "video", "mp4", "video/mp4", video, {
+        renderer: "ffmpeg",
+      });
+      await recordCost({
+        clientId: client.id,
+        pipeline: "video",
+        provider: "local-ffmpeg",
+        units: 1,
+        costUsd: 0,
+      });
+    } else {
+      const image = await ai.generateImage(visualPrompt);
+      media = await saveMedia(client, "image", image.ext, image.contentType, image.buffer, {
+        prompt: visualPrompt,
+      });
+      await recordCost({
+        clientId: client.id,
+        pipeline: "image",
+        provider: ai.MOCK_MODE ? "mock" : "openai",
+        units: 1,
+        costUsd: ai.MOCK_MODE ? 0 : 0.04,
+      });
+    }
+  } catch (err) {
+    await sql(
+      `UPDATE content_items SET status = 'failed', feedback = $2 WHERE id = $1`,
+      [id, `media generation failed: ${String(err).slice(0, 400)}`],
+    );
+    throw err;
+  }
+
+  const compliance = await checkCompliance(`${caption}\n${copy.bio_line}`, client, {
+    useLlm: true,
+    requireDisclosures: true,
+  });
+
+  const status = compliance.passed ? "pending_approval" : "draft";
+
+  const updated = await one<ContentItem>(
+    `UPDATE content_items
+        SET caption = $2, bio_line = $3, hashtags_jsonb = $4, media_id = $5,
+            compliance_jsonb = $6, status = $7, feedback = ''
+      WHERE id = $1
+      RETURNING *`,
+    [
+      id,
+      caption,
+      copy.bio_line,
+      JSON.stringify(copy.hashtags),
+      media.id,
+      JSON.stringify(compliance),
+      status,
+    ],
+  );
+
+  await recordCost({
+    clientId: client.id,
+    pipeline: "llm",
+    provider: "openai",
+    units: 1,
+    costUsd: 0.01,
+  });
+
+  const fresh = await getContent(id, client.id);
+  return fresh ?? updated!;
+}
+
+function platformText(item: ContentItem, platform: string): string {
+  const tags =
+    item.hashtags_jsonb?.[platform] ?? item.hashtags_jsonb?.default ?? [];
+  const tagLine = Array.isArray(tags) ? tags.join(" ") : "";
+  let text = item.caption || "";
+  if (tagLine) text = `${text}\n\n${tagLine}`;
+  const limit = platform === "x" ? 280 : platform === "tiktok" ? 2200 : 3000;
+  return text.slice(0, limit);
+}
+
+export async function publishItem(
+  client: Client,
+  item: ContentItem,
+): Promise<{ postizId: string; targets: number; mode: string }> {
+  const accounts = await many<{ platform: string; postiz_integration_id: string }>(
+    `SELECT platform, postiz_integration_id
+       FROM social_accounts
+      WHERE client_id = $1 AND platform = ANY($2)`,
+    [client.id, item.platform_targets],
+  );
+  const byPlatform = new Map(accounts.map((a) => [a.platform, a]));
+
+  const targets: PostizTarget[] = [];
+  for (const platform of item.platform_targets) {
+    const account = byPlatform.get(platform);
+    if (!account) continue;
+    if (!account.postiz_integration_id && !POSTIZ_MOCK) continue;
+    targets.push({
+      integrationId: account.postiz_integration_id || `mock-${platform}`,
+      platform,
+      content: platformText(item, platform),
+      mediaUrls: item.media_key ? [mediaUrl(item.media_key)] : [],
+    });
+  }
+
+  if (!targets.length) {
+    throw new Error(
+      "No connected social accounts for this post. Connect them in Settings first.",
+    );
+  }
+
+  const when = item.scheduled_at ? new Date(item.scheduled_at) : new Date();
+  const result = await createPost(targets, when);
+
+  await sql(
+    `UPDATE content_items
+        SET status = 'scheduled', postiz_post_id = $2,
+            metrics_jsonb = coalesce(metrics_jsonb, '{}'::jsonb) || $3::jsonb
+      WHERE id = $1`,
+    [item.id, result.id, JSON.stringify({ postiz_mode: result.mode })],
+  );
+
+  await recordCost({
+    clientId: client.id,
+    pipeline: "publishing",
+    provider: result.mode === "mock" ? "mock" : "postiz",
+    units: targets.length,
+    costUsd: 0,
+  });
+
+  return { postizId: result.id, targets: targets.length, mode: result.mode };
+}
+
+export async function approve(
+  client: Client,
+  id: string,
+  actorId: string | null,
+  note = "",
+): Promise<{ postizId: string; targets: number; mode: string }> {
+  const item = await getContent(id, client.id);
+  if (!item) throw new Error("content not found");
+  if (item.status === "published") return { postizId: item.postiz_post_id, targets: 0, mode: "already" };
+
+  const compliance = item.compliance_jsonb;
+  if (!compliance?.passed) {
+    throw new Error(
+      "Compliance gate has not passed. Fix the flagged copy before approving.",
+    );
+  }
+
+  await sql(`UPDATE content_items SET status = 'approved' WHERE id = $1`, [id]);
+  await sql(
+    `INSERT INTO approvals (content_id, actor_id, decision, note)
+     VALUES ($1, $2, 'approved', $3)`,
+    [id, actorId, note],
+  );
+
+  return publishItem(client, { ...item, status: "approved" });
+}
+
+export async function reject(
+  client: Client,
+  id: string,
+  actorId: string | null,
+  note: string,
+): Promise<void> {
+  await sql(
+    `UPDATE content_items SET status = 'rejected', feedback = $2 WHERE id = $1 AND client_id = $3`,
+    [id, note.slice(0, 1000), client.id],
+  );
+  await sql(
+    `INSERT INTO approvals (content_id, actor_id, decision, note)
+     VALUES ($1, $2, 'rejected', $3)`,
+    [id, actorId, note.slice(0, 1000)],
+  );
+}
+
+export async function batchApprove(
+  client: Client,
+  ids: string[],
+  actorId: string | null,
+): Promise<{ approved: number; failed: { id: string; error: string }[] }> {
+  let approved = 0;
+  const failed: { id: string; error: string }[] = [];
+  for (const id of ids) {
+    try {
+      await approve(client, id, actorId);
+      approved += 1;
+    } catch (err) {
+      failed.push({ id, error: String(err) });
+    }
+  }
+  return { approved, failed };
+}
+
+export async function updateContent(
+  client: Client,
+  id: string,
+  patch: {
+    caption?: string;
+    bio_line?: string;
+    hashtags?: Record<string, string[]>;
+    scheduled_at?: string | null;
+    platform_targets?: string[];
+  },
+  actorId: string | null,
+): Promise<ContentItem> {
+  const item = await getContent(id, client.id);
+  if (!item) throw new Error("content not found");
+
+  const caption = patch.caption ?? item.caption;
+  const bio = patch.bio_line ?? item.bio_line;
+  const hashtags = patch.hashtags ?? item.hashtags_jsonb;
+  const platforms = patch.platform_targets ?? item.platform_targets;
+  const scheduled = patch.scheduled_at === undefined ? item.scheduled_at : patch.scheduled_at;
+
+  const compliance = await checkCompliance(`${caption}\n${bio}`, client, {
+    useLlm: false,
+    requireDisclosures: true,
+  });
+
+  const status = compliance.passed ? item.status : "draft";
+
+  await sql(
+    `UPDATE content_items
+        SET caption = $2, bio_line = $3, hashtags_jsonb = $4, platform_targets = $5,
+            scheduled_at = $6, compliance_jsonb = $7, status = $8
+      WHERE id = $1`,
+    [
+      id,
+      caption,
+      bio,
+      JSON.stringify(hashtags),
+      platforms,
+      scheduled,
+      JSON.stringify(compliance),
+      status,
+    ],
+  );
+
+  await sql(
+    `INSERT INTO approvals (content_id, actor_id, decision, note)
+     VALUES ($1, $2, 'edited', 'copy updated in Studio')`,
+    [id, actorId],
+  );
+
+  return (await getContent(id, client.id))!;
+}
+
+export async function markPublishedFromWebhook(
+  postizPostId: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  await sql(
+    `UPDATE content_items
+        SET status = 'published',
+            metrics_jsonb = coalesce(metrics_jsonb, '{}'::jsonb) || $2::jsonb,
+            updated_at = now()
+      WHERE postiz_post_id = $1`,
+    [postizPostId, JSON.stringify(payload)],
+  );
+}
