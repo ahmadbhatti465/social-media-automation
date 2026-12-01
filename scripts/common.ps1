@@ -18,7 +18,10 @@ function docker {
   }
 
   $previous = $ErrorActionPreference
-  $ErrorActionPreference = "Continue"
+  # SilentlyContinue keeps native stderr out of PowerShell's error stream (and
+  # avoids NativeCommandError noise) while still passing the text through.
+  # Callers must check $LASTEXITCODE.
+  $ErrorActionPreference = "SilentlyContinue"
   try {
     & $script:DockerExe @args
   } finally {

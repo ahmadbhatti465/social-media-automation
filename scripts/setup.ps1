@@ -29,13 +29,7 @@ docker compose up -d postgres redis
 if ($LASTEXITCODE -ne 0) { throw "docker compose up failed" }
 
 Write-Host "      waiting for postgres..."
-$ready = $false
-for ($i = 0; $i -lt 40; $i++) {
-  docker compose exec -T postgres pg_isready -U n8n -d n8n 2>$null | Out-Null
-  if ($LASTEXITCODE -eq 0) { $ready = $true; break }
-  Start-Sleep -Seconds 1
-}
-if (-not $ready) { throw "postgres did not become ready" }
+if (-not (Wait-Postgres -TimeoutSeconds 90)) { throw "postgres did not become ready" }
 
 Write-Host "[2/5] Core services healthy" -ForegroundColor Green
 
