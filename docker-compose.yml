@@ -22,7 +22,6 @@ x-n8n-env: &n8n-env
   N8N_PERSONALIZATION_ENABLED: "false"
   N8N_LOG_LEVEL: warn
   N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
-  N8N_WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
   OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS: "true"
   # Studio is the business-logic API every workflow calls.
   STUDIO_URL: http://studio:3000

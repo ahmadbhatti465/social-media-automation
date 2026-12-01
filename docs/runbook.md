@@ -20,6 +20,11 @@ a stream of unapproved messages.
 | `redis` | internal | n8n queue | `redisdata` volume |
 | `caddy` | `80/443` (profile `proxy`) | TLS + reverse proxy | `caddydata`, `caddyconfig` |
 
+`n8n` is pinned with `N8N_VERSION` (default `2.49.9`). n8n 2.x officially
+supports Postgres 17+; this stack still uses 16 to match BUILD-PLAN and gets a
+startup compatibility warning. Plan a Postgres 17 upgrade before a long-lived
+production launch.
+
 Media is stored on the `media` volume by default (`STORAGE_DRIVER=local`). If
 `S3_ENDPOINT` is set (MinIO, R2, S3), the same adapter writes to the bucket
 instead. The Studio serves `/api/media/<key>` publicly because social platforms
@@ -124,6 +129,7 @@ area: export changes back to JSON and commit them.
 | `APP_URL` | yes | absolute URL used in emails and media links |
 | `ALLOW_DEV_LOGIN` | no | bypasses email delivery; keep `false` in prod |
 | `MOCK_MODE` | yes | `true` = no external calls, deterministic output |
+| `N8N_VERSION` | no | Pinned n8n image tag (default `2.49.9`) |
 | `OPENAI_API_KEY` | live only | text + image generation |
 | `POSTIZ_API_URL` / `POSTIZ_API_KEY` | live only | publishing |
 | `VAPI_API_KEY` / `VAPI_PHONE_NUMBER_ID` | live only | outbound calling |
@@ -189,15 +195,21 @@ SELECT pipeline, sum(cost_usd) FROM app.cost_ledger
 `scripts/backup.ps1` writes a timestamped folder under `backups/`:
 
 - `postgres.dump` — full `pg_dump -Fc` (n8n + app schema)
-- `media.tar.gz` — the media volume
-- `n8n-workflows/` — exported workflow JSON (best effort)
-- `manifest.txt` — versions and sizes
+- `media.tar.gz` — the media volume (skipped with a manifest note if no volume exists yet)
+- `n8n-workflows/` — workflow export from n8n, or the repo JSON if n8n is down
+- `manifest.txt` — UTC time, git commit, versions, file sizes, SHA-256 hashes
 
-Run it nightly (cron / Task Scheduler) and copy the folder off the VPS:
+Run it nightly (cron / Task Scheduler) and copy the folder off the VPS. The
+script keeps the newest 14 timestamped folders by default (`-Keep N` changes
+that). On Linux use PowerShell 7:
 
 ```bash
-0 3 * * * cd /opt/social-automation && ./scripts/backup.ps1
+0 3 * * * cd /opt/social-automation && pwsh -File ./scripts/backup.ps1
 ```
+
+The dump is written inside the Postgres container and copied out, so PowerShell
+never re-encodes a binary stream. Each dump is checked for the `PGDMP` header
+before the backup is reported successful.
 
 Restore:
 
@@ -209,6 +221,14 @@ docker compose exec -T postgres pg_restore -U n8n -d n8n --clean --if-exists < b
 docker run --rm -v rea_media:/data -v "$PWD/backups/<stamp>:/backup" alpine \
   sh -c 'rm -rf /data/* && tar xzf /backup/media.tar.gz -C /data'
 docker compose up -d
+```
+
+If the n8n database was recreated from scratch rather than restored, re-import
+the saved workflows:
+
+```bash
+docker compose cp backups/<stamp>/n8n-workflows n8n:/tmp/restore-workflows
+docker compose exec -T n8n n8n import:workflow --separate --input=/tmp/restore-workflows
 ```
 
 Test a restore into a throwaway stack at least once per quarter. An untested
@@ -331,6 +351,7 @@ Postgres, then restart workers. Never point two Compose projects at one volume.
 
 - [ ] All five client inputs from BUILD-PLAN §17 are answered (sides, market,
       MLS access, database size, brokerage rules).
+- [ ] Postgres 17+ upgrade planned or completed for n8n 2.x support.
 - [ ] Brokerage has approved the ad copy and disclosure format in writing.
 - [ ] A2P 10DLC brand/campaign approved; Twilio number attached.
 - [ ] Postiz accounts connected and a test post published to each platform.
