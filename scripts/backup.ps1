@@ -118,7 +118,7 @@ if (-not $SkipWorkflows) {
 
   if (-not $exported) {
     # Best effort: keep the versioned JSON in the repo even if n8n is down.
-    Copy-Item -Path (Join-Path $root "n8n\workflows\*.json") -Destination $wfDir -Force
+    Copy-Item -Path (Join-Path $root "n8n/workflows/*.json") -Destination $wfDir -Force
     $notes += "n8n was not reachable; copied repo workflow JSON instead"
     Write-Host "      n8n unavailable; copied repo JSON" -ForegroundColor Yellow
   } else {
@@ -134,7 +134,7 @@ try { $gitHead = (git rev-parse --short HEAD 2>$null | Out-String).Trim() } catc
 
 $manifest = @(
   "created_utc=$((Get-Date).ToUniversalTime().ToString('o'))",
-  "host=$env:COMPUTERNAME",
+  "host=$([Environment]::MachineName)",
   "project=$project",
   "git_head=$gitHead",
   "postgres_user=$dbUser",

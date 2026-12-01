@@ -55,10 +55,10 @@ if ($Reset -or $schema -ne "t") {
 
   if ($contentCount -eq 0 -and $leadCount -eq 0) {
     Write-Host "Database is empty - applying base seed + demo rows..." -ForegroundColor Cyan
-    Get-Content -LiteralPath (Join-Path $root "studio\db\seed.sql") -Raw |
+    Get-Content -LiteralPath (Join-Path $root "studio/db/seed.sql") -Raw |
       docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $dbUser -d $dbName
     if ($LASTEXITCODE -ne 0) { throw "seed.sql failed" }
-    Get-Content -LiteralPath (Join-Path $root "studio\db\demo.sql") -Raw |
+    Get-Content -LiteralPath (Join-Path $root "studio/db/demo.sql") -Raw |
       docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $dbUser -d $dbName
     if ($LASTEXITCODE -ne 0) { throw "demo.sql failed" }
   } else {

@@ -133,6 +133,9 @@ you run separately.
 - `ALLOW_DEV_LOGIN` and `MOCK_MODE` must both be `false` before exposing a real
   deployment. See `docs/runbook.md` for the production checklist.
 - Content cannot be approved unless the Fair Housing / ad-rule gate passes.
+- n8n is pinned with `N8N_VERSION` (default `2.49.9`). n8n 2.x officially
+  supports Postgres 17+; the current stack matches BUILD-PLAN on Postgres 16 and
+  logs a compatibility warning. Upgrade Postgres before a long-lived launch.
 
 ## Project status
 
