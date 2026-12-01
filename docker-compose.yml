@@ -15,11 +15,21 @@ x-n8n-env: &n8n-env
   N8N_PORT: 5678
   N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
   WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
+  # n8n 2.x prefers N8N_WEBHOOK_URL; keep both for compatibility.
+  N8N_WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
   GENERIC_TIMEZONE: ${TZ:-America/Chicago}
   N8N_DIAGNOSTICS_ENABLED: "false"
   N8N_PERSONALIZATION_ENABLED: "false"
   N8N_LOG_LEVEL: warn
   N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+  N8N_WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
+  OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS: "true"
+  # Studio is the business-logic API every workflow calls.
+  STUDIO_URL: http://studio:3000
+  STUDIO_API_KEY: ${STUDIO_API_KEY:-change_me_studio_api_key}
+  DEFAULT_CLIENT_SLUG: ${DEFAULT_CLIENT_SLUG:-demo-agent}
+  REPORT_TO: ${REPORT_TO:-}
+  OPS_ALERT_WEBHOOK: ${OPS_ALERT_WEBHOOK:-}
 
 services:
   postgres:
@@ -60,7 +70,7 @@ services:
       retries: 20
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n:latest
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-2.49.9}
     restart: unless-stopped
     environment:
       <<: *n8n-env
@@ -74,6 +84,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      studio:
+        condition: service_started
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:5678/healthz"]
       interval: 15s
@@ -82,7 +94,7 @@ services:
       start_period: 60s
 
   n8n-worker:
-    image: docker.n8n.io/n8nio/n8n:latest
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-2.49.9}
     restart: unless-stopped
     command: worker --concurrency=2
     environment:
@@ -104,21 +116,40 @@ services:
       DATABASE_URL: postgres://app:${APP_DB_PASSWORD:-app_local_dev}@postgres:5432/${POSTGRES_DB:-n8n}?schema=app
       APP_URL: ${APP_URL:-http://localhost:3000}
       AUTH_SECRET: ${AUTH_SECRET:-dev_only_change_me}
+      STUDIO_API_KEY: ${STUDIO_API_KEY:-change_me_studio_api_key}
+      DEV_LOGIN_EMAIL: ${DEV_LOGIN_EMAIL:-owner@example.com}
+      ALLOW_DEV_LOGIN: ${ALLOW_DEV_LOGIN:-false}
       MOCK_MODE: ${MOCK_MODE:-true}
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
       MEDIA_DIR: /app/media
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_BUCKET: ${S3_BUCKET:-media}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-}
       DEFAULT_CLIENT_SLUG: ${DEFAULT_CLIENT_SLUG:-demo-agent}
+      REPORT_TO: ${REPORT_TO:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_TEXT_MODEL: ${OPENAI_TEXT_MODEL:-gpt-4.1-mini}
+      OPENAI_IMAGE_MODEL: ${OPENAI_IMAGE_MODEL:-gpt-image-1}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       FAL_KEY: ${FAL_KEY:-}
       VAPI_API_KEY: ${VAPI_API_KEY:-}
+      VAPI_ASSISTANT_ID: ${VAPI_ASSISTANT_ID:-}
+      VAPI_PHONE_NUMBER_ID: ${VAPI_PHONE_NUMBER_ID:-}
+      VAPI_WEBHOOK_SECRET: ${VAPI_WEBHOOK_SECRET:-}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
       TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_PHONE_NUMBER: ${TWILIO_PHONE_NUMBER:-}
       POSTIZ_API_URL: ${POSTIZ_API_URL:-}
       POSTIZ_API_KEY: ${POSTIZ_API_KEY:-}
-      CREATOMATE_API_KEY: ${CREATOMATE_API_KEY:-}
+      POSTIZ_WEBHOOK_SECRET: ${POSTIZ_WEBHOOK_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-assistant@example.com}
+      CALCOM_API_KEY: ${CALCOM_API_KEY:-}
+      CALCOM_EVENT_TYPE_ID: ${CALCOM_EVENT_TYPE_ID:-}
+      CALCOM_BOOKING_URL: ${CALCOM_BOOKING_URL:-}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -127,7 +158,11 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/v1/health"]
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
       interval: 15s
       timeout: 5s
       retries: 20
@@ -142,8 +177,6 @@ services:
       ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
       STUDIO_HOST: ${STUDIO_HOST:-studio.localhost}
       N8N_HOST: ${N8N_HOST:-n8n.localhost}
-      WEBHOOK_HOST: ${WEBHOOK_HOST:-webhooks.localhost}
-      MINIO_HOST: ${MINIO_HOST:-minio.localhost}
     ports:
       - "80:80"
       - "443:443"

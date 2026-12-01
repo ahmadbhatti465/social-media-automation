@@ -1,0 +1,78 @@
+{
+  "name": "13 - Ops: error alert",
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "America/Chicago" },
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nreturn [{ json: {\n  text: `n8n workflow failed: ${e.workflow?.name || 'unknown'}\\nExecution: ${e.execution?.id || 'n/a'}\\nError: ${e.execution?.error?.message || e.error?.message || 'unknown'}`,\n  workflow: e.workflow?.name || '',\n  execution_id: e.execution?.id || ''\n} }];"
+      },
+      "id": "code-format",
+      "name": "Format alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "has-webhook",
+              "leftValue": "={{ $env.OPS_ALERT_WEBHOOK }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-alert",
+      "name": "Alert webhook set?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OPS_ALERT_WEBHOOK }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text, workflow: $json.workflow, execution_id: $json.execution_id }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-alert",
+      "name": "Post to ops channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [670, -60],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [[{ "node": "Format alert", "type": "main", "index": 0 }]]
+    },
+    "Format alert": {
+      "main": [[{ "node": "Alert webhook set?", "type": "main", "index": 0 }]]
+    },
+    "Alert webhook set?": {
+      "main": [
+        [{ "node": "Post to ops channel", "type": "main", "index": 0 }],
+        []
+      ]
+    }
+  }
+}

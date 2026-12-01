@@ -1,0 +1,111 @@
+{
+  "name": "03 - Content: produce video",
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "America/Chicago" },
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "cronExpression", "expression": "45 7 * * *" }
+          ]
+        }
+      },
+      "id": "schedule-video",
+      "name": "Daily 07:45",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/content?status=idea&limit=10",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.STUDIO_API_KEY }}" }
+          ]
+        },
+        "options": { "timeout": 60000 }
+      },
+      "id": "http-list-ideas",
+      "name": "List ideas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const items = $input.first().json.items || [];\nconst videos = items.filter((i) => i.type === 'reel' || i.type === 'video' || i.type === 'story');\nreturn videos.map((item) => ({ json: item }));"
+      },
+      "id": "code-videos",
+      "name": "Video ideas only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": { "batchSize": 1, "options": {} },
+      "id": "split-batches",
+      "name": "One at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/content/{{ $json.id }}/produce",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.STUDIO_API_KEY }}" }
+          ]
+        },
+        "options": { "timeout": 300000 }
+      },
+      "id": "http-produce",
+      "name": "Render script + video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 140],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 20000
+    },
+    {
+      "parameters": { "amount": 20, "unit": "seconds" },
+      "id": "wait-render",
+      "name": "Let ffmpeg breathe",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1100, 140],
+      "webhookId": "wait-video"
+    }
+  ],
+  "connections": {
+    "Daily 07:45": {
+      "main": [[{ "node": "List ideas", "type": "main", "index": 0 }]]
+    },
+    "List ideas": {
+      "main": [[{ "node": "Video ideas only", "type": "main", "index": 0 }]]
+    },
+    "Video ideas only": {
+      "main": [[{ "node": "One at a time", "type": "main", "index": 0 }]]
+    },
+    "One at a time": {
+      "main": [
+        [],
+        [{ "node": "Render script + video", "type": "main", "index": 0 }]
+      ]
+    },
+    "Render script + video": {
+      "main": [[{ "node": "Let ffmpeg breathe", "type": "main", "index": 0 }]]
+    },
+    "Let ffmpeg breathe": {
+      "main": [[{ "node": "One at a time", "type": "main", "index": 0 }]]
+    }
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "name": "04 - Approval dispatch",
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "America/Chicago" },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "approval-dispatch",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-approval",
+      "name": "Approval decision",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "approval-dispatch"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "is-approved",
+              "leftValue": "={{ $json.body.decision }}",
+              "rightValue": "approved",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-approved",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/content/{{ $json.body.id }}/approve?client={{ $json.body.client || $env.DEFAULT_CLIENT_SLUG }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.STUDIO_API_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ note: $json.body.note || 'approved via workflow' }) }}",
+        "options": { "timeout": 120000 }
+      },
+      "id": "http-approve",
+      "name": "Approve + publish",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, -110],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/content/{{ $json.body.id }}/reject?client={{ $json.body.client || $env.DEFAULT_CLIENT_SLUG }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.STUDIO_API_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ note: $json.body.note || 'rejected via workflow' }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-reject",
+      "name": "Reject with note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 110],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Approval decision": {
+      "main": [[{ "node": "Approved?", "type": "main", "index": 0 }]]
+    },
+    "Approved?": {
+      "main": [
+        [{ "node": "Approve + publish", "type": "main", "index": 0 }],
+        [{ "node": "Reject with note", "type": "main", "index": 0 }]
+      ]
+    }
+  }
+}

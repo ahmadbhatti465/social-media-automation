@@ -2,33 +2,33 @@
 	email {$ACME_EMAIL:admin@example.com}
 }
 
-# ── Studio dashboard ────────────────────────────────────────────────
+# ── Studio dashboard + public media ─────────────────────────────────
+# Media is served by Studio at /api/media/* (local disk by default, or S3 when
+# S3_ENDPOINT is set). There is no separate MinIO host in the default stack.
 {$STUDIO_HOST:studio.localhost} {
 	encode gzip zstd
 
-	# Public media (MinIO bucket is anonymous-read)
-	handle /media/* {
-		reverse_proxy minio:9000
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
 	}
 
-	handle {
-		reverse_proxy studio:3000
-	}
-}
-
-# ── Public media host (what platforms fetch) ────────────────────────
-{$MEDIA_HOST:media.localhost} {
-	encode gzip zstd
-	reverse_proxy minio:9000
+	reverse_proxy studio:3000
 }
 
 # ── n8n editor + webhooks ───────────────────────────────────────────
 {$N8N_HOST:n8n.localhost} {
 	encode gzip zstd
-	reverse_proxy n8n:5678
-}
 
-# ── MinIO console (bind to VPN / IP allowlist in production) ────────
-{$MINIO_HOST:minio.localhost} {
-	reverse_proxy minio:9001
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	reverse_proxy n8n:5678
 }

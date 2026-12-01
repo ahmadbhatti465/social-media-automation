@@ -1,0 +1,151 @@
+{
+  "name": "10 - Calls: queue builder",
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "America/Chicago" },
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "cronExpression", "expression": "*/15 8-19 * * 1-5" }
+          ]
+        }
+      },
+      "id": "schedule-queue",
+      "name": "Every 15 min, 8am-8pm",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/leads/call-queue?limit=5",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.STUDIO_API_KEY }}" }
+          ]
+        },
+        "options": { "timeout": 60000 }
+      },
+      "id": "http-queue",
+      "name": "Who should we call?",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [250, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "has-leads",
+              "leftValue": "={{ $json.count }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-any",
+      "name": "Anyone to dial?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return ($input.first().json.leads || []).map((lead) => ({ json: lead }));"
+      },
+      "id": "code-flatten",
+      "name": "One lead per item",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, -110]
+    },
+    {
+      "parameters": { "batchSize": 1, "options": {} },
+      "id": "split-batches",
+      "name": "One call at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [940, -110]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/leads/{{ $json.id }}/call",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.STUDIO_API_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "http-call",
+      "name": "Start AI call",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 0],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 10000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": { "amount": 120, "unit": "seconds" },
+      "id": "wait-between",
+      "name": "Space calls 2 min",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1380, 0],
+      "webhookId": "wait-call-spacing"
+    },
+    {
+      "parameters": {},
+      "id": "noop-empty",
+      "name": "Queue empty / quiet hours",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [720, 110]
+    }
+  ],
+  "connections": {
+    "Every 15 min, 8am-8pm": {
+      "main": [[{ "node": "Who should we call?", "type": "main", "index": 0 }]]
+    },
+    "Who should we call?": {
+      "main": [[{ "node": "Anyone to dial?", "type": "main", "index": 0 }]]
+    },
+    "Anyone to dial?": {
+      "main": [
+        [{ "node": "One lead per item", "type": "main", "index": 0 }],
+        [{ "node": "Queue empty / quiet hours", "type": "main", "index": 0 }]
+      ]
+    },
+    "One lead per item": {
+      "main": [[{ "node": "One call at a time", "type": "main", "index": 0 }]]
+    },
+    "One call at a time": {
+      "main": [
+        [],
+        [{ "node": "Start AI call", "type": "main", "index": 0 }]
+      ]
+    },
+    "Start AI call": {
+      "main": [[{ "node": "Space calls 2 min", "type": "main", "index": 0 }]]
+    },
+    "Space calls 2 min": {
+      "main": [[{ "node": "One call at a time", "type": "main", "index": 0 }]]
+    }
+  }
+}

@@ -1,0 +1,147 @@
+{
+  "name": "28 - Fair Housing + ad-rule gate",
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "America/Chicago" },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "compliance-gate",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-gate",
+      "name": "Gate request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "compliance-gate"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/compliance",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.STUDIO_API_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content_id: $json.body.content_id, text: $json.body.text, client: $json.body.client, use_llm: $json.body.use_llm !== false, require_disclosures: $json.body.require_disclosures !== false }) }}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "http-gate",
+      "name": "Run compliance gate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "passed",
+              "leftValue": "={{ $json.passed }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-passed",
+      "name": "Passed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {},
+      "id": "noop-allow",
+      "name": "Allow",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [720, -110]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "has-content",
+              "leftValue": "={{ $('Gate request').first().json.body.content_id }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-content",
+      "name": "Is this a content item?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [720, 110]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/content/{{ $('Gate request').first().json.body.content_id }}/reject",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.STUDIO_API_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ note: 'Fair Housing gate blocked: ' + ($json.flags || []).map((f) => f.term).join(', ') }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-reject",
+      "name": "Reject flagged copy",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 40],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "id": "noop-block",
+      "name": "Blocked",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [960, 200]
+    }
+  ],
+  "connections": {
+    "Gate request": {
+      "main": [[{ "node": "Run compliance gate", "type": "main", "index": 0 }]]
+    },
+    "Run compliance gate": {
+      "main": [[{ "node": "Passed?", "type": "main", "index": 0 }]]
+    },
+    "Passed?": {
+      "main": [
+        [{ "node": "Allow", "type": "main", "index": 0 }],
+        [{ "node": "Is this a content item?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Is this a content item?": {
+      "main": [
+        [{ "node": "Reject flagged copy", "type": "main", "index": 0 }],
+        [{ "node": "Blocked", "type": "main", "index": 0 }]
+      ]
+    }
+  }
+}

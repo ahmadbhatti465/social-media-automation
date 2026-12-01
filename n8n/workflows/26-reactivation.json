@@ -1,0 +1,115 @@
+{
+  "name": "26 - Database reactivation",
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "America/Chicago" },
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "cronExpression", "expression": "0 9 * * 2" }
+          ]
+        }
+      },
+      "id": "schedule-reactivation",
+      "name": "Tuesdays 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/leads?status=contacted&limit=10",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.STUDIO_API_KEY }}" }
+          ]
+        },
+        "options": { "timeout": 60000 }
+      },
+      "id": "http-cold-leads",
+      "name": "Warm up old leads",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [230, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return ($input.first().json.leads || []).filter((l) => l.email && !l.dnc_at).map((l) => ({ json: l }));"
+      },
+      "id": "code-flatten",
+      "name": "Contactable only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 0]
+    },
+    {
+      "parameters": { "batchSize": 1, "options": {} },
+      "id": "split-batches",
+      "name": "One at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [670, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/leads/{{ $json.id }}/outreach",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.STUDIO_API_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"channel\":\"email\"}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "http-outreach",
+      "name": "Send reactivation email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [890, 140],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 10000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": { "amount": 60, "unit": "seconds" },
+      "id": "wait-throttle",
+      "name": "Throttle 60s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1110, 140],
+      "webhookId": "wait-reactivation"
+    }
+  ],
+  "connections": {
+    "Tuesdays 09:00": {
+      "main": [[{ "node": "Warm up old leads", "type": "main", "index": 0 }]]
+    },
+    "Warm up old leads": {
+      "main": [[{ "node": "Contactable only", "type": "main", "index": 0 }]]
+    },
+    "Contactable only": {
+      "main": [[{ "node": "One at a time", "type": "main", "index": 0 }]]
+    },
+    "One at a time": {
+      "main": [
+        [],
+        [{ "node": "Send reactivation email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send reactivation email": {
+      "main": [[{ "node": "Throttle 60s", "type": "main", "index": 0 }]]
+    },
+    "Throttle 60s": {
+      "main": [[{ "node": "One at a time", "type": "main", "index": 0 }]]
+    }
+  }
+}
