@@ -4,9 +4,12 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-Set-Location (Split-Path $PSScriptRoot -Parent)
+. (Join-Path $PSScriptRoot "common.ps1")
 
-Write-Host "`n=== Real Estate Automation — setup ===`n" -ForegroundColor Cyan
+$root = Get-RepoRoot
+Set-Location $root
+
+Write-Host "`n=== Real Estate Automation - setup ===`n" -ForegroundColor Cyan
 
 # 1. env
 if (-not (Test-Path ".env")) {
@@ -15,6 +18,10 @@ if (-not (Test-Path ".env")) {
 } else {
   Write-Host "[1/5] .env already exists" -ForegroundColor Yellow
 }
+
+# Next.js only reads env files inside studio/, so mirror the shared values.
+$studioEnv = Sync-StudioEnv -Root $root
+Write-Host "[1/5] Wrote studio/.env.local" -ForegroundColor Green
 
 # 2. core services
 Write-Host "[2/5] Starting postgres and redis..." -ForegroundColor Cyan

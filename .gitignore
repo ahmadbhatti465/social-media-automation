@@ -13,6 +13,8 @@ coverage/
 
 # runtime artifacts
 media/
+.data/
+backups/
 *.log
 npm-debug.log*
 

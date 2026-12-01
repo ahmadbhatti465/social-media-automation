@@ -1,0 +1,370 @@
+# Runbook
+
+Operations guide for the real-estate automation stack: Docker Compose, Postgres,
+Redis, n8n (queue mode + worker), and the Next.js Studio app.
+
+The system is designed so that **nothing publishes, texts, or calls without a
+policy check**. When something is wrong, the safe failure is a paused queue, not
+a stream of unapproved messages.
+
+---
+
+## 1. What runs where
+
+| Service | Port (host) | Purpose | Data |
+|---|---|---|---|
+| `studio` | `127.0.0.1:3000` | Approval queue, CRM, API | `media` volume, Postgres `app` schema |
+| `n8n` | `127.0.0.1:5678` | Schedules, retries, webhooks | `n8ndata` volume + Postgres `public` schema |
+| `n8n-worker` | — | Runs queue-mode executions | shares `n8ndata` |
+| `postgres` | `127.0.0.1:5432` | n8n state + `app` schema | `pgdata` volume |
+| `redis` | internal | n8n queue | `redisdata` volume |
+| `caddy` | `80/443` (profile `proxy`) | TLS + reverse proxy | `caddydata`, `caddyconfig` |
+
+Media is stored on the `media` volume by default (`STORAGE_DRIVER=local`). If
+`S3_ENDPOINT` is set (MinIO, R2, S3), the same adapter writes to the bucket
+instead. The Studio serves `/api/media/<key>` publicly because social platforms
+must be able to fetch an asset in order to publish it; keys contain a UUID.
+
+---
+
+## 2. First deploy
+
+On the VPS (Linux, Docker + Compose v2):
+
+```bash
+git clone <repo> social-automation
+cd social-automation
+cp .env.example .env
+```
+
+Edit `.env` before the first start:
+
+```dotenv
+DOMAIN=example.com
+APP_URL=https://studio.example.com
+N8N_HOST=n8n.example.com
+N8N_PROTOCOL=https
+WEBHOOK_URL=https://n8n.example.com/
+STUDIO_HOST=studio.example.com
+ACME_EMAIL=you@example.com
+POSTGRES_PASSWORD=<random>
+APP_DB_PASSWORD=<random>
+AUTH_SECRET=<random 48+ chars>
+N8N_ENCRYPTION_KEY=<random 32+ chars>
+STUDIO_API_KEY=<random 32+ chars>
+MOCK_MODE=true          # start in mock mode, then flip after keys are set
+ALLOW_DEV_LOGIN=false   # true only for a controlled demo
+```
+
+Generate secrets with:
+
+```bash
+openssl rand -hex 32
+```
+
+Start the core services and apply the schema:
+
+```bash
+docker compose up -d postgres redis
+cd studio && npm ci && npm run db:reset && cd ..
+docker compose up -d studio n8n n8n-worker
+```
+
+Or use the PowerShell bootstrap on Windows:
+
+```powershell
+./scripts/bootstrap.ps1
+```
+
+Verify:
+
+```bash
+curl -fsS http://localhost:3000/api/v1/health | jq
+docker compose ps
+docker compose logs -f studio
+```
+
+Then enable TLS:
+
+```bash
+docker compose --profile proxy up -d caddy
+```
+
+DNS: point `studio.` and `n8n.` A/AAAA records at the VPS **before** starting
+Caddy, or certificate issuance will fail. Ports 80 and 443 must be reachable.
+
+### n8n first login
+
+1. Open `https://n8n.example.com` and create the owner account immediately.
+2. Import the workflows:
+
+   ```bash
+   docker compose exec -T n8n n8n import:workflow --separate --input=/workflows
+   ```
+
+3. Open each workflow, confirm the `STUDIO_URL` / `STUDIO_API_KEY` expressions
+   resolve, then activate the ones you want.
+4. Recommended first set: `01`, `02`, `04`, `08`, `10`, `14`, `20`, `23`, `28`.
+   Leave `26` (reactivation) off until the database has been scrubbed for
+   consent and opt-outs.
+
+Workflows are versioned in `n8n/workflows/`. Treat the editor as a staging
+area: export changes back to JSON and commit them.
+
+---
+
+## 3. Environment reference
+
+| Variable | Required | Notes |
+|---|---|---|
+| `DATABASE_URL` | yes | `postgres://app:…@postgres:5432/n8n?schema=app` |
+| `MIGRATION_DATABASE_URL` | scripts only | main `n8n` role; used by `db:reset` |
+| `AUTH_SECRET` | yes | HMAC key for session cookies; rotate = everyone signs out |
+| `STUDIO_API_KEY` | yes in prod | n8n → Studio. Unset in production returns 503 |
+| `APP_URL` | yes | absolute URL used in emails and media links |
+| `ALLOW_DEV_LOGIN` | no | bypasses email delivery; keep `false` in prod |
+| `MOCK_MODE` | yes | `true` = no external calls, deterministic output |
+| `OPENAI_API_KEY` | live only | text + image generation |
+| `POSTIZ_API_URL` / `POSTIZ_API_KEY` | live only | publishing |
+| `VAPI_API_KEY` / `VAPI_PHONE_NUMBER_ID` | live only | outbound calling |
+| `VAPI_WEBHOOK_SECRET` | live only | Vapi tool-call + end-of-call callbacks |
+| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_PHONE_NUMBER` | live only | SMS |
+| `RESEND_API_KEY` / `RESEND_FROM` | live only | magic links + reports |
+| `CALCOM_API_KEY` / `CALCOM_EVENT_TYPE_ID` | optional | external booking sync |
+| `REPORT_TO` | optional | comma-separated weekly report recipients |
+| `OPS_ALERT_WEBHOOK` | optional | Slack/Discord/Teams URL for workflow 13 |
+| `MONTHLY_COST_CAP_USD` | no | soft cap surfaced in Analytics; enforce in provider dashboards too |
+
+`MOCK_MODE=true` is the default. In mock mode:
+
+- no OpenAI, Postiz, Vapi, Twilio, Resend, or Cal.com request leaves the box;
+- images are deterministic SVG placeholders and videos are local ffmpeg renders;
+- publishing returns a `mock-…` post id;
+- calls are logged, not dialed;
+- email is logged, not sent;
+- login works without email delivery when `MOCK_MODE=true`.
+
+---
+
+## 4. Database
+
+The Studio uses the least-privilege `app` role with `search_path=app,public`.
+`infra/postgres/01-init.sh` creates the role on a fresh volume; `db:reset` grants
+it rights again after dropping the schema.
+
+```bash
+cd studio
+npm run db:reset          # schema + seed + demo data (destructive)
+npm run db:reset:clean    # schema + seed only
+```
+
+Never run `db:reset` on production. For a production schema change:
+
+1. Add an idempotent `ALTER TABLE … IF NOT EXISTS` to `studio/db/schema.sql`
+   (or a numbered migration file).
+2. Take a backup first.
+3. Apply with `psql "$MIGRATION_DATABASE_URL" -f studio/db/schema.sql`.
+4. Verify with `\d app.<table>` and a health check.
+
+Useful queries:
+
+```sql
+-- approval backlog
+SELECT status, count(*) FROM app.content_items GROUP BY status;
+
+-- leads waiting for a call
+SELECT id, contact_name, phone, score FROM app.leads
+ WHERE dnc_at IS NULL AND phone <> '' AND status IN ('new','qualified','contacted','replied')
+ ORDER BY score DESC;
+
+-- month-to-date spend
+SELECT pipeline, sum(cost_usd) FROM app.cost_ledger
+ WHERE created_at >= date_trunc('month', now()) GROUP BY pipeline;
+```
+
+---
+
+## 5. Backups and restore
+
+`scripts/backup.ps1` writes a timestamped folder under `backups/`:
+
+- `postgres.dump` — full `pg_dump -Fc` (n8n + app schema)
+- `media.tar.gz` — the media volume
+- `n8n-workflows/` — exported workflow JSON (best effort)
+- `manifest.txt` — versions and sizes
+
+Run it nightly (cron / Task Scheduler) and copy the folder off the VPS:
+
+```bash
+0 3 * * * cd /opt/social-automation && ./scripts/backup.ps1
+```
+
+Restore:
+
+```bash
+docker compose stop n8n n8n-worker studio
+docker compose exec -T postgres dropdb -U n8n n8n
+docker compose exec -T postgres createdb -U n8n n8n
+docker compose exec -T postgres pg_restore -U n8n -d n8n --clean --if-exists < backups/<stamp>/postgres.dump
+docker run --rm -v rea_media:/data -v "$PWD/backups/<stamp>:/backup" alpine \
+  sh -c 'rm -rf /data/* && tar xzf /backup/media.tar.gz -C /data'
+docker compose up -d
+```
+
+Test a restore into a throwaway stack at least once per quarter. An untested
+backup is a rumor.
+
+---
+
+## 6. Monitoring
+
+- **Studio**: `GET /api/v1/health` returns DB status, row counts, mock/live mode,
+  storage mode, and latency. Compose uses it as the container healthcheck.
+- **n8n**: Settings → Executions. Workflow `13 - Ops: error alert` posts failures
+  to `OPS_ALERT_WEBHOOK`.
+- **Disk**: media grows with every render. Alert at 70% and prune rejected/failed
+  media older than 90 days.
+- **Cost**: Analytics → spend by pipeline. Also set hard spend limits in OpenAI,
+  Vapi, Twilio, and Postiz dashboards; the app cap is a guardrail, not a billing
+  control.
+- **Deliverability**: watch Resend bounce/complaint rates and Twilio error codes.
+
+Logs:
+
+```bash
+docker compose logs -f --tail=200 studio n8n n8n-worker
+docker compose logs -f postgres
+```
+
+---
+
+## 7. Upgrades
+
+1. Back up.
+2. Pull the new code and read `docs/build-log.md` for schema changes.
+3. `docker compose build studio`
+4. `docker compose up -d studio n8n n8n-worker`
+5. Re-import changed workflows.
+6. Run `./scripts/smoke.ps1` against a staging URL (not production data).
+
+Pin image tags in production. `n8n:latest` is convenient for development but a
+surprise major upgrade during a launch week is not.
+
+Rollback: `git checkout <previous-tag>`, rebuild, `docker compose up -d`, restore
+the database only if the schema changed.
+
+---
+
+## 8. Incidents
+
+### Publishing is blocked
+
+Symptom: approval returns “No connected social accounts” or Postiz 4xx.
+
+1. Settings → Platforms: at least one account must be `connected` with a Postiz
+   integration id.
+2. Check `POSTIZ_API_URL` and `POSTIZ_API_KEY`.
+3. In Postiz, confirm the integration has not expired (platform OAuth tokens
+   expire, especially Meta and LinkedIn).
+4. Reconnect in Postiz, then re-approve from Studio.
+
+### A bad post went live
+
+1. Delete/pause it in the native platform first; Postiz deletion is not instant.
+2. In Studio, set the item to `rejected` with a note (or `published` → note).
+3. Save the caption, compliance result, and approval record.
+4. Add the phrase to `studio/lib/compliance.ts` if it is a new pattern, with a
+   regression test in `studio/tests/compliance.test.ts`.
+5. Notify the broker. Do not quietly edit the record.
+
+### Calls or texts went out at the wrong time
+
+1. Stop workflow `10` (calls) and `20`/`26` (outreach) in n8n.
+2. Check `TZ`, the client's `timezone` column, and `quietHoursOk()`.
+3. Confirm every affected lead has a consent basis and no `dnc_at`.
+4. File an incident note; TCPA exposure is legal, not just operational.
+
+### n8n queue is stuck
+
+```bash
+docker compose ps
+docker compose logs --tail=200 n8n n8n-worker redis
+docker compose restart n8n-worker
+```
+
+If executions stay `running`, check Redis memory (`maxmemory-policy noeviction`)
+and Postgres connections (`max_connections=60`). Do not delete the queue without
+exporting failed executions.
+
+### Database is down
+
+Studio returns 503 from health. Stop n8n workers to prevent retry storms, fix
+Postgres, then restart workers. Never point two Compose projects at one volume.
+
+### Someone asks to be forgotten
+
+1. Mark the lead DNC (`dnc_at`) and stop sequences.
+2. Delete or anonymize `leads`, `lead_events`, `calls`, `appointments`, and
+   `conversations` rows for that person.
+3. Keep the minimum audit record required by the brokerage/legal counsel.
+4. Confirm deletion in backups according to the retention policy.
+
+---
+
+## 9. Security checklist
+
+- [ ] `ALLOW_DEV_LOGIN=false` and `MOCK_MODE=false` in production.
+- [ ] `STUDIO_API_KEY`, `AUTH_SECRET`, `N8N_ENCRYPTION_KEY`, DB passwords are
+      random and stored in a password manager.
+- [ ] Postgres, Redis, n8n, and Studio ports bind to `127.0.0.1`; only Caddy is
+      public.
+- [ ] n8n owner account has 2FA and a strong password.
+- [ ] Caddy TLS is active; HTTP redirects to HTTPS.
+- [ ] VPS firewall allows only 22 (restricted), 80, 443.
+- [ ] Backups are encrypted at rest and copied off-box.
+- [ ] Provider keys use least-privilege scopes and are rotated on offboarding.
+- [ ] `studio/.env.local`, `.env`, and `backups/` are gitignored.
+
+---
+
+## 10. Go-live checklist
+
+- [ ] All five client inputs from BUILD-PLAN §17 are answered (sides, market,
+      MLS access, database size, brokerage rules).
+- [ ] Brokerage has approved the ad copy and disclosure format in writing.
+- [ ] A2P 10DLC brand/campaign approved; Twilio number attached.
+- [ ] Postiz accounts connected and a test post published to each platform.
+- [ ] Vapi number provisioned; one test call listened to end-to-end.
+- [ ] Quiet hours and DNC verified in the client's timezone.
+- [ ] `MOCK_MODE=false`; one real lead → text → call → booking → report cycle.
+- [ ] Weekly report recipients confirmed.
+- [ ] Backup + restore drill completed.
+- [ ] Incident contacts and escalation path written down.
+
+---
+
+## 11. Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `relation "clients" does not exist` | schema not applied / wrong search_path | `npm run db:reset`, check `DATABASE_URL` |
+| `password authentication failed for user "app"` | volume initialized before `01-init.sh` | create role manually or use the `n8n` role |
+| Studio health 503 | DB unreachable | `docker compose logs postgres`, check disk |
+| Login link never arrives | Resend key missing / `MOCK_MODE=false` | set `RESEND_API_KEY` or `ALLOW_DEV_LOGIN=true` temporarily |
+| Approve says compliance not passed | flags present | edit copy, save, re-check; never bypass |
+| Video render fails | ffmpeg/font missing | rebuild Studio image; check `FONT_PATH` |
+| n8n cannot reach Studio | wrong `STUDIO_URL` | use `http://studio:3000` inside Compose |
+| 401 from Studio API | key mismatch | compare `STUDIO_API_KEY` in `.env` and n8n env |
+| Caddy certificate error | DNS not pointed / port blocked | fix DNS, open 80/443, `docker compose restart caddy` |
+
+---
+
+## 12. Routine calendar
+
+| When | What |
+|---|---|
+| Daily | Check approval queue, failed executions, spend |
+| Weekly | Review report, prune failed renders, confirm backups ran |
+| Monthly | Rotate any leaked keys, review compliance flags, check provider limits |
+| Quarterly | Restore drill, dependency updates, broker compliance review |
+| On offboarding | Revoke provider keys, remove users, export/delete client data |
