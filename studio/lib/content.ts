@@ -242,6 +242,19 @@ export async function approve(
     );
   }
 
+  // Re-run the deterministic rules at the moment of approval: copy may have
+  // been edited (or seeded) after the last check, and nothing goes live on the
+  // strength of a stale pass.
+  const recheck = await checkCompliance(`${item.caption}\n${item.bio_line}`, client, {
+    useLlm: false,
+    requireDisclosures: true,
+  });
+  if (!recheck.passed) {
+    throw new Error(
+      `Compliance gate failed: ${recheck.flags.map((f) => f.term).join(", ")}`,
+    );
+  }
+
   await sql(`UPDATE content_items SET status = 'approved' WHERE id = $1`, [id]);
   await sql(
     `INSERT INTO approvals (content_id, actor_id, decision, note)

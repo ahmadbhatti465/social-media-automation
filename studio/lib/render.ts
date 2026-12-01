@@ -1,15 +1,26 @@
 import { execFile } from "node:child_process";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import ffmpegStatic from "ffmpeg-static";
+
 const exec = promisify(execFile);
 
+/** Prefer the bundled binary when it exists; fall back to PATH (Docker). */
+const bundled = process.env.FFMPEG_PATH || (ffmpegStatic as unknown as string) || "";
+const FFMPEG = bundled && fsSync.existsSync(bundled) ? bundled : "ffmpeg";
+
 const FONT_CANDIDATES = [
+  process.env.FONT_PATH || "",
   "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
   "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-];
+  "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+  "C:/Windows/Fonts/arialbd.ttf",
+  "C:/Windows/Fonts/arial.ttf",
+].filter(Boolean);
 
 async function pickFont(): Promise<string | null> {
   for (const f of FONT_CANDIDATES) {
@@ -134,7 +145,7 @@ export async function renderSlideshow(input: RenderInput): Promise<Buffer> {
       out,
     );
 
-    await exec("ffmpeg", args, { maxBuffer: 64 * 1024 * 1024 });
+    await exec(FFMPEG, args, { maxBuffer: 64 * 1024 * 1024 });
     return await fs.readFile(out);
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);

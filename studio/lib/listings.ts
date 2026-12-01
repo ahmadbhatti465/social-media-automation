@@ -151,7 +151,7 @@ export async function generateKit(
     price ? ` · $${price.toLocaleString("en-US")}` : ""
   }</p>
   <p>${caption.replace(/\n/g, "<br/>")}</p>
-  <p><a href="${client.website || "#"}">Book a private showing</a></p>
+  <p><a href="${String(client.brand_json?.website || process.env.CALCOM_BOOKING_URL || "#")}">Book a private showing</a></p>
 </div>`;
 
   const kit = await one<{ id: string }>(

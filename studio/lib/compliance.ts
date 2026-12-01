@@ -21,7 +21,7 @@ const RULES: Rule[] = [
     suggestion: "Describe amenities instead: 'tree-lined streets, two blocks from the park'.",
   },
   {
-    pattern: /\b(family[- ]friendly|perfect for (a )?(growing )?family|great for (a )?famil(ies|y)|ideal for (a )?famil(ies|y)|kid[- ]friendly)\b/gi,
+    pattern: /\b(family[- ]friendly|(great|perfect|ideal|best) for (a |an )?((growing|young|large|small|retired|single) )?(famil(ies|y)|couples?|singles?|retirees?|kids?|children)|kid[- ]friendly)\b/gi,
     term: "family-friendly",
     reason: "Familial status discrimination.",
     suggestion: "State the facts: 'three bedrooms and a fenced backyard'.",

@@ -117,12 +117,14 @@ export async function generateImage(
   if (MOCK_MODE) {
     return { buffer: mock.image(promptText), contentType: "image/svg+xml", ext: "svg" };
   }
-  const res = await oa().images.generate({
+  // gpt-image-1 supports portrait 1024x1536; the SDK's base types are narrower.
+  const params = {
     model: IMAGE_MODEL,
     prompt: promptText,
     size: "1024x1536",
     n: 1,
-  });
+  } as const;
+  const res = await oa().images.generate(params as never);
   const b64 = res.data?.[0]?.b64_json;
   if (!b64) throw new Error("image generation returned no data");
   return { buffer: Buffer.from(b64, "base64"), contentType: "image/png", ext: "png" };

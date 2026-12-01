@@ -1,0 +1,51 @@
+import { json } from "@/lib/api-auth";
+import { sql } from "@/lib/db";
+import { MOCK_MODE } from "@/lib/ai";
+import { storageMode } from "@/lib/storage";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  const started = Date.now();
+  let db = "ok";
+  let counts: Record<string, number> = {};
+  let status = 200;
+
+  try {
+    const res = await sql<{
+      clients: string;
+      content: string;
+      leads: string;
+      pending: string;
+    }>(`SELECT
+         (SELECT count(*) FROM clients) AS clients,
+         (SELECT count(*) FROM content_items) AS content,
+         (SELECT count(*) FROM leads) AS leads,
+         (SELECT count(*) FROM content_items WHERE status = 'pending_approval') AS pending`);
+
+    const row = res.rows[0];
+    counts = {
+      clients: Number(row?.clients ?? 0),
+      content: Number(row?.content ?? 0),
+      leads: Number(row?.leads ?? 0),
+      pending_approval: Number(row?.pending ?? 0),
+    };
+  } catch (err) {
+    db = err instanceof Error ? err.message : "error";
+    status = 503;
+  }
+
+  return json(
+    {
+      ok: status === 200,
+      service: "rea-studio",
+      db,
+      counts,
+      mode: MOCK_MODE ? "mock" : "live",
+      storage: storageMode(),
+      latency_ms: Date.now() - started,
+      at: new Date().toISOString(),
+    },
+    { status },
+  );
+}

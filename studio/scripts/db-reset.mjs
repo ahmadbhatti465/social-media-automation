@@ -7,13 +7,38 @@
  *
  * Uses MIGRATION_DATABASE_URL (DDL rights), falling back to DATABASE_URL.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
+
+// `npm run db:reset` is a plain Node process; it does not get Next's env
+// loading. Read studio/.env.local first, then the repo .env. Existing
+// process env wins so CI can override either file.
+function loadEnvFile(file) {
+  if (!existsSync(file)) return;
+  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const idx = trimmed.indexOf("=");
+    if (idx < 1) continue;
+    const key = trimmed.slice(0, idx).trim();
+    let value = trimmed.slice(idx + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+loadEnvFile(join(root, ".env.local"));
+loadEnvFile(join(root, "..", ".env"));
 
 const url =
   process.env.MIGRATION_DATABASE_URL ||
@@ -33,6 +58,18 @@ try {
   await client.query("DROP SCHEMA IF EXISTS app CASCADE");
   console.log("→ creating schema app");
   await client.query("CREATE SCHEMA app");
+  // The app role owns nothing here; grant it back after the drop.
+  await client.query(`
+    DO $$
+    BEGIN
+      IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') THEN
+        GRANT USAGE, CREATE ON SCHEMA app TO app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA app GRANT ALL ON TABLES TO app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA app GRANT ALL ON SEQUENCES TO app;
+      END IF;
+    END
+    $$;
+  `);
   console.log("→ applying db/schema.sql");
   await client.query(load("schema.sql"));
   console.log("→ applying db/seed.sql");

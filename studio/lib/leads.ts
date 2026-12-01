@@ -203,8 +203,11 @@ export async function handleCallReport(payload: Record<string, any>): Promise<vo
   const providerId = String(callData.id || payload.callId || "");
   if (!providerId) return;
 
-  const call = await one<{ id: string; lead_id: string }>(
-    `SELECT id, lead_id FROM calls WHERE provider_call_id = $1`,
+  const call = await one<{ id: string; lead_id: string; client_id: string }>(
+    `SELECT c.id, c.lead_id, l.client_id
+       FROM calls c
+       JOIN leads l ON l.id = c.lead_id
+      WHERE c.provider_call_id = $1`,
     [providerId],
   );
   if (!call) return;
@@ -213,7 +216,12 @@ export async function handleCallReport(payload: Record<string, any>): Promise<vo
   const analysis = payload.analysis || {};
   const transcript = String(artifact.transcript || payload.transcript || "");
   const summary = String(analysis.summary || payload.summary || "");
-  const outcome = String(analysis.outcome || payload.outcome || "");
+  const outcome = String(
+    analysis.outcome ||
+      analysis.structuredData?.outcome ||
+      payload.outcome ||
+      "",
+  );
 
   let duration = Number(callData.durationSeconds || payload.durationSeconds || 0);
   if (!duration && callData.startedAt && callData.endedAt) {
@@ -233,10 +241,12 @@ export async function handleCallReport(payload: Record<string, any>): Promise<vo
     finalOutcome = finalOutcome || enriched.outcome;
   }
 
+  const voiceCost = Math.round(((duration / 60) * 0.12 + Number.EPSILON) * 10000) / 10000;
+
   await sql(
     `UPDATE calls
         SET duration_s = $2, outcome = $3, summary = $4,
-            recording_key = $5, transcript_key = $6
+            recording_key = $5, transcript_key = $6, cost_usd = $7
       WHERE id = $1`,
     [
       call.id,
@@ -245,6 +255,7 @@ export async function handleCallReport(payload: Record<string, any>): Promise<vo
       finalSummary.slice(0, 4000),
       String(artifact.recordingUrl || ""),
       "",
+      voiceCost,
     ],
   );
 
@@ -268,11 +279,11 @@ export async function handleCallReport(payload: Record<string, any>): Promise<vo
   );
 
   await recordCost({
-    clientId: null,
+    clientId: call.client_id,
     pipeline: "voice_call",
     provider: "vapi",
     units: Math.ceil(duration / 60),
-    costUsd: (duration / 60) * 0.12,
+    costUsd: voiceCost,
     meta: { provider_call_id: providerId },
   });
 }
