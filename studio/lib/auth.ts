@@ -69,7 +69,8 @@ export function sessionCookieOptions() {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: process.env.NODE_ENV === "production",
+    // Works both behind Caddy TLS and on http://localhost during a local run.
+    secure: (process.env.APP_URL || "").startsWith("https://"),
     path: "/",
     maxAge: TTL_DAYS * 24 * 60 * 60,
   };

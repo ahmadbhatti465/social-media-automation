@@ -294,7 +294,9 @@ export async function loginAction(fd: FormData): Promise<void> {
   if (!token) redirect("/login?error=unknown");
 
   const devMode =
-    process.env.MOCK_MODE === "true" || !process.env.RESEND_API_KEY;
+    process.env.MOCK_MODE === "true" ||
+    process.env.ALLOW_DEV_LOGIN === "true" ||
+    (!process.env.RESEND_API_KEY && process.env.NODE_ENV !== "production");
 
   if (devMode) {
     const userId = await consumeLoginToken(token);
