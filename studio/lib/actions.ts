@@ -110,6 +110,17 @@ export async function updateContentAction(fd: FormData): Promise<void> {
     .filter((t) => t.length > 1);
 
   const scheduled = str(fd, "scheduled_at");
+  const perPlatform: Record<string, string[]> = {};
+  fd.forEach((value, key) => {
+    const match = /^platform_tags_(.+)$/.exec(String(key));
+    if (!match) return;
+    const platformTags = String(value)
+      .split(/[\s,]+/)
+      .map((tag) => (tag.startsWith("#") ? tag : `#${tag}`))
+      .filter((tag) => tag.length > 1);
+    perPlatform[match[1].toLowerCase()] = platformTags;
+  });
+
   try {
     await content.updateContent(
       client,
@@ -118,6 +129,7 @@ export async function updateContentAction(fd: FormData): Promise<void> {
         caption: str(fd, "caption"),
         bio_line: str(fd, "bio_line"),
         hashtags: tags.length ? { default: tags, instagram: tags } : undefined,
+        per_platform_tags: perPlatform,
         scheduled_at: scheduled ? new Date(scheduled).toISOString() : null,
       },
       userId,

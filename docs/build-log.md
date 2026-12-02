@@ -61,6 +61,17 @@ no provider keys.
 - Passwordless magic-link auth. Dev auto-login works in mock mode or when
   `ALLOW_DEV_LOGIN=true`; production should keep both off.
 
+### 2026-12-01 — Studio UX hardening
+
+- Added the BUILD-PLAN §6.5 approval queue keyboard shortcuts: `J` / `K` move,
+  `A` approves, `R` rejects, `E` opens the edit screen, and `G` regenerates. The
+  handler ignores inputs, textareas and modified-key events so typing is never
+  mistaken for a shortcut.
+- Added per-platform hashtag editing on the content detail screen. The save
+  action persists `platform_tags_<platform>` fields through the server action
+  and stores them under the matching key in `hashtags_jsonb`.
+- Post rendering already selects per-platform tag sets in `platformText`.
+
 ## Phase 4 — n8n automation
 
 Fourteen versioned workflows in `n8n/workflows/`:
@@ -103,6 +114,13 @@ Verified locally on 2026-12-01:
 - `./scripts/ui-smoke.ps1` — all authenticated pages and `/login` render.
 - `./scripts/backup.ps1` — Postgres custom dump, media archive, n8n workflow
   export, manifest, retention.
+
+## 2026-12-01 verification additions
+
+- The approval keyboard component and per-platform hashtag editor were added and
+  the Next.js production build compiled successfully.
+- The Studio Docker image was rebuilt and `./scripts/ui-smoke.ps1` passed again
+  after the additions.
 
 Also added:
 

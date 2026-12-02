@@ -307,6 +307,7 @@ export async function updateContent(
     caption?: string;
     bio_line?: string;
     hashtags?: Record<string, string[]>;
+    per_platform_tags?: Record<string, string[]>;
     scheduled_at?: string | null;
     platform_targets?: string[];
   },
@@ -317,9 +318,17 @@ export async function updateContent(
 
   const caption = patch.caption ?? item.caption;
   const bio = patch.bio_line ?? item.bio_line;
-  const hashtags = patch.hashtags ?? item.hashtags_jsonb;
   const platforms = patch.platform_targets ?? item.platform_targets;
   const scheduled = patch.scheduled_at === undefined ? item.scheduled_at : patch.scheduled_at;
+
+  const hashtags: Record<string, string[]> = { ...item.hashtags_jsonb };
+  if (patch.hashtags) Object.assign(hashtags, patch.hashtags);
+  const perPlatform = patch.per_platform_tags ?? {};
+  for (const [platform, tags] of Object.entries(perPlatform)) {
+    hashtags[platform] = tags
+      .map((tag) => (tag.startsWith("#") ? tag : `#${tag}`))
+      .filter((tag) => tag.length > 1);
+  }
 
   const compliance = await checkCompliance(`${caption}\n${bio}`, client, {
     useLlm: false,

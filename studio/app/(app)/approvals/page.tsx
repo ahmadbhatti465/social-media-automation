@@ -6,6 +6,7 @@ import { titleCase } from "@/lib/format";
 import { listContent, resolveClient } from "@/lib/queries";
 
 import { ApprovalCard } from "../components/approval-card";
+import { ApprovalHotkeys } from "./components/approval-hotkeys";
 
 export const dynamic = "force-dynamic";
 
@@ -109,6 +110,8 @@ export default async function ApprovalsPage({
           ))}
         </div>
       )}
+
+      <ApprovalHotkeys clientId={client.id} items={items} />
 
       <p className="tiny faint" style={{ marginTop: 24 }}>
         Filter: {titleCase(filter.label)} · Nothing publishes without approval.

@@ -185,6 +185,25 @@ export default async function ContentDetailPage({
                 />
               </div>
 
+              {item.platform_targets.map((platform) => {
+                const platformTags = item.hashtags_jsonb?.[platform] ?? item.hashtags_jsonb?.default ?? [];
+                const tagText = Array.isArray(platformTags) ? platformTags.join(" ") : "";
+                return (
+                  <div className="field" key={platform}>
+                    <label className="label" htmlFor={`platform_tags_${platform}`}>
+                      Hashtags for {platform}
+                    </label>
+                    <textarea
+                      id={`platform_tags_${platform}`}
+                      name={`platform_tags_${platform}`}
+                      className="textarea"
+                      rows={2}
+                      defaultValue={tagText}
+                    />
+                  </div>
+                );
+              })}
+
               <div className="row">
                 <div className="field">
                   <label className="label" htmlFor="scheduled_at">
