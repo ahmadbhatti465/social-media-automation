@@ -305,10 +305,13 @@ export async function loginAction(fd: FormData): Promise<void> {
   const token = await createLoginToken(email);
   if (!token) redirect("/login?error=unknown");
 
+  // Dev login is only available outside production. In production every sign-in
+  // must go through the real magic-link email flow (Resend configured).
   const devMode =
-    process.env.MOCK_MODE === "true" ||
-    process.env.ALLOW_DEV_LOGIN === "true" ||
-    (!process.env.RESEND_API_KEY && process.env.NODE_ENV !== "production");
+    process.env.NODE_ENV !== "production" &&
+    (process.env.MOCK_MODE === "true" ||
+      process.env.ALLOW_DEV_LOGIN === "true" ||
+      !process.env.RESEND_API_KEY);
 
   if (devMode) {
     const userId = await consumeLoginToken(token);

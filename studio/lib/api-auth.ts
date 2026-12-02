@@ -47,8 +47,15 @@ export function checkWebhook(
   extraHeaders: string[] = [],
 ): Response | null {
   const expected = process.env[envName] || "";
+  const production = process.env.NODE_ENV === "production";
   if (!expected) {
-    // Fall back to the platform API key so a relay through n8n still works.
+    // In production a webhook without its own shared secret fails closed;
+    // do not silently fall back to the platform API key.
+    if (production) {
+      return fail(`${envName} is not configured`, 503);
+    }
+    // Non-production: fall back to the platform API key so a relay through
+    // n8n still works while webhook secrets are being provisioned.
     return checkApiKey(req);
   }
 

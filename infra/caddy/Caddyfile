@@ -2,10 +2,16 @@
 	email {$ACME_EMAIL:admin@example.com}
 }
 
+# Redirect all HTTP traffic to HTTPS (production). Port 80 is only used for
+# ACME challenges and the redirect.
+:80 {
+	redir https://{host}{uri} 308
+}
+
 # ── Studio dashboard + public media ─────────────────────────────────
 # Media is served by Studio at /api/media/* (local disk by default, or S3 when
 # S3_ENDPOINT is set). There is no separate MinIO host in the default stack.
-{$STUDIO_HOST:studio.localhost} {
+{$STUDIO_HOST:studio.example.com} {
 	encode gzip zstd
 
 	header {
@@ -20,7 +26,7 @@
 }
 
 # ── n8n editor + webhooks ───────────────────────────────────────────
-{$N8N_HOST:n8n.localhost} {
+{$N8N_HOST:n8n.example.com} {
 	encode gzip zstd
 
 	header {

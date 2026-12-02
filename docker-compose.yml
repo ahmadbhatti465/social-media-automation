@@ -23,6 +23,9 @@ x-n8n-env: &n8n-env
   N8N_LOG_LEVEL: warn
   N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
   OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS: "true"
+  # Production: external task runner for isolation and scaling.
+  N8N_RUNNERS_MODE: external
+  N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:-replace-me}
   # Studio is the business-logic API every workflow calls.
   STUDIO_URL: http://studio:3000
   STUDIO_API_KEY: ${STUDIO_API_KEY:-change_me_studio_api_key}
@@ -32,7 +35,10 @@ x-n8n-env: &n8n-env
 
 services:
   postgres:
-    image: postgres:16-alpine
+    # Production: Postgres 17 (n8n 2.x officially supports 17+; 16 is compatibility-only).
+    # Migrating from Postgres 16 requires pg_dump/pg_restore; do not reuse a 16 data volume
+    # with a 17 container. Recreate the volume and restore from backup.
+    image: postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-n8n}
@@ -103,6 +109,20 @@ services:
       - media:/media:ro
     depends_on:
       n8n:
+        condition: service_healthy
+
+  # Production: external task runner isolates execution from the n8n main process.
+  # Runs `n8n task-runner` with N8N_RUNNERS_MODE=external on the main instance.
+  n8n-task-runner:
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-2.49.9}
+    restart: unless-stopped
+    command: task-runner
+    environment:
+      <<: *n8n-env
+    depends_on:
+      n8n:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   studio:

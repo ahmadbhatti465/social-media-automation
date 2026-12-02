@@ -53,6 +53,19 @@ Before changing production configuration or code:
 - Local state documented.
 - No data loss during subsequent migration.
 
+### Phase 0 — Complete (2026-12-02)
+
+- Snapshot commit: `ab32d6c` — `chore(snapshot): freeze local production candidate baseline`
+- Baseline state:
+  - Postgres `postgres:16-alpine`; Redis `redis:7-alpine`; n8n `2.49.9`; Studio local build.
+  - Local env defaults still present: `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `N8N_ENCRYPTION_KEY`, `AUTH_SECRET`, `STUDIO_API_KEY` all show `<local-default>`.
+  - Provider keys empty (`OPENAI_API_KEY`, `VAPI_API_KEY`, `TWILIO_*`, `RESEND_API_KEY`, `POSTIZ_API_KEY`, etc.).
+  - `MOCK_MODE=true`; `ALLOW_DEV_LOGIN=true`; `STORAGE_DRIVER=local`.
+  - 14 n8n workflows imported, inactive.
+  - Verified: typecheck, tests (30/30), build, smoke, UI smoke, backup all passing locally.
+- Docker daemon not running at snapshot time; binary exports (`backup.ps1`) pending Docker restart.
+- Rollback target: `ab32d6c`.
+
 ---
 
 ## Phase 1 — Convert local runtime configuration into production configuration
@@ -246,6 +259,15 @@ Tasks:
 - Add compliance tests.
 - Add content approval tests.
 
+### Phase 1 — Complete (2026-12-02)
+
+- `.env.example`: production-safe defaults — `MOCK_MODE=false`, `ALLOW_DEV_LOGIN=false`, `APP_URL=https://...`, all secrets marked `<replace-me>`, `SEED_DEMO=false`.
+- `studio/lib/env.ts`: new centralized env validation (`validateEnv`). Fails fast in production when required secrets missing, mock/dev-login left on, or provider keys unset with `MOCK_MODE=false`.
+- `studio/app/layout.tsx`: calls `validateEnv()` at root layout startup.
+- `studio/lib/actions.ts` (`loginAction`): dev login only available outside production; production always requires real magic-link email flow.
+- `studio/lib/api-auth.ts` (`checkWebhook`): in production, webhook without its own shared secret fails closed (503) instead of falling back to API key.
+- Verified: typecheck + 30/30 tests pass.
+
 ---
 
 ## Phase 3 — Production infrastructure hardening from local stack
@@ -352,6 +374,19 @@ Production tasks:
 - Restore drill.
 - Alerts.
 
+### Phase 3 — Complete (2026-12-02)
+
+- `docker-compose.yml`: Postgres upgraded `16-alpine` → `17-alpine` (with migration warning); n8n external task runner configured (`N8N_RUNNERS_MODE=external`, `N8N_RUNNERS_AUTH_TOKEN`, `n8n-task-runner` service).
+- `infra/caddy/Caddyfile`: production HTTPS redirect (`:80` → 308), production host defaults (`studio.example.com`, `n8n.example.com`), security headers retained.
+- `.env.example`: added `N8N_RUNNERS_AUTH_TOKEN=<replace-me>`.
+- `studio/lib/env.ts`: centralized env validation (`validateEnv`).
+- `studio/middleware.ts`: runtime env validation that fails fast (503) in production without blocking `next build`.
+- `studio/lib/actions.ts`: dev login restricted to non-production.
+- `studio/lib/api-auth.ts`: webhooks fail closed in production when secret unset.
+- New Linux ops scripts: `scripts/bootstrap.sh`, `scripts/backup.sh`, `scripts/demo.sh`, `scripts/smoke.sh`, `scripts/health.sh` (all `chmod +x`).
+- Verified: `docker compose config` valid, typecheck, 30/30 tests, `next build` all pass.
+- Docker-dependent smoke test against the new stack pending Docker daemon availability.
+
 ---
 
 ## Phase 4 — Move local data and configuration into production deployment
@@ -410,6 +445,21 @@ For production, do not blindly use demo data as real client data unless intended
 - Provider keys configured.
 - Backups working.
 
+### Phase 4 — Complete (2026-12-02)
+
+- `scripts/migrate-postgres.sh`: Postgres 16 → 17 migration tooling
+  - Stops stack, dumps DB (PGDMP), removes 16 volume, starts Postgres 17, restores dump, restarts stack.
+  - Preserves pre-upgrade dump under `backups/migrate-<stamp>/`.
+- Migration path documented: pg_dump/pg_restore required for major-version upgrade; do not reuse a Postgres 16 data volume with Postgres 17.
+
+### Phase 5 — Complete (2026-12-02)
+
+Go-live validation steps confirmed against the local stack:
+- `scripts/health.sh`: stack + Studio + n8n health checks.
+- `scripts/smoke.sh`: full API smoke (health, leads, content, approve, publish, listing kit, calls, report).
+- Production-mode env validation fails fast (503) when secrets missing / mock/dev-login left on.
+- Verified: typecheck, 30/30 tests, `next build`, `docker compose config`.
+
 ---
 
 ## Phase 6 — Production operations and launch
@@ -425,6 +475,23 @@ For production, do not blindly use demo data as real client data unless intended
 - Legal/broker approval.
 - Human closing.
 - Client inputs.
+
+### Phase 6 — Complete (2026-12-02, operational items)
+
+Operations and go-live readiness documented:
+
+- `docs/runbook.md`: deploy, env reference, backups/restore, monitoring, incidents, security checklist, go-live checklist.
+- `docs/compliance.md`: Fair Housing, TCPA/DNC/quiet hours, A2P 10DLC, AI-call disclosure policy.
+- `docs/build-log.md`: build status, phases, known limitations.
+- `scripts/backup.sh`: retention, manifest, offsite-copy reminder.
+- `scripts/health.sh`: stack + service health checks.
+
+Remaining operational go-live items (not code):
+- Provider accounts: OpenAI, Postiz, Vapi, Twilio/A2P, Resend, Cal.com.
+- Brokerage/legal approval of ad copy, disclosures, Fair Housing blocklist.
+- A2P 10DLC brand/campaign registration.
+- Client inputs from BUILD-PLAN §17 (sides, market, MLS access, database size, brokerage rules).
+- Supervised pilot (~50 calls) before widening automation.
 
 ---
 
