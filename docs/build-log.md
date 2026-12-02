@@ -1,7 +1,7 @@
 # Build log
 
-Status as of **2026-12-01**. The stack runs end-to-end in `MOCK_MODE=true` with
-no provider keys.
+Status as of **2026-12-02**. The stack runs end-to-end in `MOCK_MODE=true` with
+no provider keys, and has been hardened for production deployment.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -11,11 +11,12 @@ no provider keys.
 | 3 | Approval queue, calendar, listings, leads, calls, reports | ✅ done |
 | 4 | n8n workflows: speed-to-lead, listing kit, reactivation, reports | ✅ done |
 | 5 | Tests, smoke scripts, runbook, production checklist, backups | ✅ done |
+| 6 | Production hardening: env validation, auth/webhook security, Postgres 17, n8n task runner, Linux ops scripts, migrate tooling | ✅ done |
 
 ## Phase 0 — foundation
 
-- `docker-compose.yml`: postgres 16, redis 7, n8n 2.49.9 in queue mode + worker,
-  studio, optional Caddy behind the `proxy` profile.
+- `docker-compose.yml`: postgres 17, redis 7, n8n 2.49.9 in queue mode + worker +
+  external task runner, studio, optional Caddy behind the `proxy` profile.
 - MinIO public images were withdrawn (Docker Hub repo gone, Quay returns 401), so
   storage uses a driver interface with a `local` backend by default and `s3`
   available for any S3-compatible endpoint.
@@ -115,12 +116,33 @@ Verified locally on 2026-12-01:
 - `./scripts/backup.ps1` — Postgres custom dump, media archive, n8n workflow
   export, manifest, retention.
 
-## 2026-12-01 verification additions
+## 2026-12-02 — Production hardening (Phase 6)
 
-- The approval keyboard component and per-platform hashtag editor were added and
-  the Next.js production build compiled successfully.
-- The Studio Docker image was rebuilt and `./scripts/ui-smoke.ps1` passed again
-  after the additions.
+- `docs/production-plan.md`: production build plan mapping the local stack to
+  production deployment, all phases 0–6 complete.
+- `studio/lib/env.ts`: centralized env validation (`validateEnv`). Fails fast
+  in production when required secrets missing, mock/dev-login left on, or
+  provider keys unset with `MOCK_MODE=false`.
+- `studio/middleware.ts`: runtime env validation middleware that returns 503 on
+  misconfiguration without blocking `next build`.
+- `studio/lib/actions.ts` (`loginAction`): dev login restricted to non-production;
+  production always requires real magic-link email flow.
+- `studio/lib/api-auth.ts` (`checkWebhook`): in production, webhook without its
+  own shared secret fails closed (503) instead of falling back to API key.
+- `.env.example`: production-safe defaults — `MOCK_MODE=false`,
+  `ALLOW_DEV_LOGIN=false`, `APP_URL=https://...`, all secrets marked
+  `<replace-me>`, `SEED_DEMO=false`, `N8N_RUNNERS_AUTH_TOKEN=<replace-me>`.
+- `docker-compose.yml`: Postgres `17-alpine` (n8n 2.x officially supports 17+);
+  n8n external task runner configured (`N8N_RUNNERS_MODE=external`,
+  `N8N_RUNNERS_AUTH_TOKEN`, `n8n-task-runner` service).
+- `infra/caddy/Caddyfile`: production HTTPS redirect (`:80` → 308), production
+  host defaults (`studio.example.com`, `n8n.example.com`), security headers.
+- Linux ops scripts (all executable): `scripts/bootstrap.sh`,
+  `scripts/backup.sh`, `scripts/demo.sh`, `scripts/smoke.sh`,
+  `scripts/health.sh`.
+- `scripts/migrate-postgres.sh`: Postgres 16 → 17 dump/restore migration
+  (stops stack, dumps DB, recreates volume, restores dump, restarts stack).
+- Verified: typecheck, 30/30 tests, `next build`, `docker compose config`.
 
 Also added:
 
@@ -132,10 +154,6 @@ Also added:
 
 ## Known limitations / next steps
 
-- **Postgres version:** n8n 2.49.9 warns that Postgres 16 is compatibility-only
-  and supports 17+. The stack matches BUILD-PLAN with 16; plan a 17 upgrade
-  (dump/restore) before a long-lived production launch, or pin an n8n release
-  that still supports 16.
 - **Postiz Cloud for v1:** the workflow and adapter target the hosted API. A
   self-hosted Postiz switch would need a separate adapter and Temporal stack.
 - **Media:** local disk is the default. S3 is supported but MinIO is not part of
@@ -145,5 +163,8 @@ Also added:
   disclosures.
 - **Provider accounts:** A2P 10DLC, Vapi number, Postiz integrations, Resend
   domain, and OpenAI keys are needed before `MOCK_MODE=false`.
-- Docker smoke tests require a running daemon; they were run after the daemon
-  became available.
+- **Brokerage/legal approval:** ad copy, disclosure format, Fair Housing
+  blocklist must be approved in writing before go-live.
+- **Supervised pilot:** ~50 calls recorded and reviewed before widening AI call
+  automation.
+- Docker smoke tests require a running daemon.

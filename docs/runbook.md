@@ -1,7 +1,7 @@
 # Runbook
 
 Operations guide for the real-estate automation stack: Docker Compose, Postgres,
-Redis, n8n (queue mode + worker), and the Next.js Studio app.
+Redis, n8n (queue mode + worker + external task runner), and the Next.js Studio app.
 
 The system is designed so that **nothing publishes, texts, or calls without a
 policy check**. When something is wrong, the safe failure is a paused queue, not
@@ -16,14 +16,13 @@ a stream of unapproved messages.
 | `studio` | `127.0.0.1:3000` | Approval queue, CRM, API | `media` volume, Postgres `app` schema |
 | `n8n` | `127.0.0.1:5678` | Schedules, retries, webhooks | `n8ndata` volume + Postgres `public` schema |
 | `n8n-worker` | — | Runs queue-mode executions | shares `n8ndata` |
+| `n8n-task-runner` | — | External task runner for isolated execution | shares `n8ndata` |
 | `postgres` | `127.0.0.1:5432` | n8n state + `app` schema | `pgdata` volume |
 | `redis` | internal | n8n queue | `redisdata` volume |
 | `caddy` | `80/443` (profile `proxy`) | TLS + reverse proxy | `caddydata`, `caddyconfig` |
 
-`n8n` is pinned with `N8N_VERSION` (default `2.49.9`). n8n 2.x officially
-supports Postgres 17+; this stack still uses 16 to match BUILD-PLAN and gets a
-startup compatibility warning. Plan a Postgres 17 upgrade before a long-lived
-production launch.
+`n8n` is pinned with `N8N_VERSION` (default `2.49.9`). The stack runs Postgres
+17 (n8n 2.x officially supports 17+).
 
 Media is stored on the `media` volume by default (`STORAGE_DRIVER=local`). If
 `S3_ENDPOINT` is set (MinIO, R2, S3), the same adapter writes to the bucket
@@ -56,9 +55,11 @@ POSTGRES_PASSWORD=<random>
 APP_DB_PASSWORD=<random>
 AUTH_SECRET=<random 48+ chars>
 N8N_ENCRYPTION_KEY=<random 32+ chars>
+N8N_RUNNERS_AUTH_TOKEN=<random 32+ chars>
 STUDIO_API_KEY=<random 32+ chars>
-MOCK_MODE=true          # start in mock mode, then flip after keys are set
-ALLOW_DEV_LOGIN=false   # true only for a controlled demo
+MOCK_MODE=false            # flip to false once provider keys are configured
+ALLOW_DEV_LOGIN=false      # false in production
+SEED_DEMO=false            # false in production
 ```
 
 Generate secrets with:
@@ -67,36 +68,39 @@ Generate secrets with:
 openssl rand -hex 32
 ```
 
-Start the core services and apply the schema:
+Start the full stack:
+
+**Linux:**
 
 ```bash
-docker compose up -d postgres redis
-cd studio && npm ci && npm run db:reset && cd ..
-docker compose up -d studio n8n n8n-worker
+./scripts/bootstrap.sh
 ```
 
-Or use the PowerShell bootstrap on Windows:
+**Windows (PowerShell):**
 
 ```powershell
 ./scripts/bootstrap.ps1
 ```
 
+**Manual:**
+
+```bash
+docker compose up -d postgres redis
+cd studio && npm ci && npm run db:reset && cd ..
+docker compose up -d studio n8n n8n-worker n8n-task-runner
+```
+
 Verify:
 
 ```bash
-curl -fsS http://localhost:3000/api/v1/health | jq
+curl -fsS https://studio.example.com/api/v1/health | jq
 docker compose ps
 docker compose logs -f studio
 ```
 
-Then enable TLS:
-
-```bash
-docker compose --profile proxy up -d caddy
-```
-
-DNS: point `studio.` and `n8n.` A/AAAA records at the VPS **before** starting
-Caddy, or certificate issuance will fail. Ports 80 and 443 must be reachable.
+TLS is enabled by default via Caddy (HTTP → HTTPS 308 redirect). DNS: point
+`studio.` and `n8n.` A/AAAA records at the VPS **before** starting Caddy, or
+certificate issuance will fail. Ports 80 and 443 must be reachable.
 
 ### n8n first login
 
@@ -130,6 +134,7 @@ area: export changes back to JSON and commit them.
 | `ALLOW_DEV_LOGIN` | no | bypasses email delivery; keep `false` in prod |
 | `MOCK_MODE` | yes | `true` = no external calls, deterministic output |
 | `N8N_VERSION` | no | Pinned n8n image tag (default `2.49.9`) |
+| `N8N_RUNNERS_AUTH_TOKEN` | yes in prod | Shared token between n8n main and external task runner |
 | `OPENAI_API_KEY` | live only | text + image generation |
 | `POSTIZ_API_URL` / `POSTIZ_API_KEY` | live only | publishing |
 | `VAPI_API_KEY` / `VAPI_PHONE_NUMBER_ID` | live only | outbound calling |
@@ -172,6 +177,20 @@ Never run `db:reset` on production. For a production schema change:
 3. Apply with `psql "$MIGRATION_DATABASE_URL" -f studio/db/schema.sql`.
 4. Verify with `\d app.<table>` and a health check.
 
+### Postgres 16 → 17 upgrade
+
+n8n 2.x officially supports Postgres 17+. The stack runs Postgres 17. To upgrade
+an existing Postgres 16 deployment:
+
+```bash
+./scripts/migrate-postgres.sh
+```
+
+This stops the stack, dumps the database (`pg_dump -Fc`), removes the Postgres 16
+data volume, starts Postgres 17, restores the dump, and restarts the stack. The
+pre-upgrade dump is preserved under `backups/migrate-<stamp>/`.
+
+
 Useful queries:
 
 ```sql
@@ -192,7 +211,8 @@ SELECT pipeline, sum(cost_usd) FROM app.cost_ledger
 
 ## 5. Backups and restore
 
-`scripts/backup.ps1` writes a timestamped folder under `backups/`:
+`scripts/backup.ps1` (Windows PowerShell) or `scripts/backup.sh` (Linux) writes
+a timestamped folder under `backups/`:
 
 - `postgres.dump` — full `pg_dump -Fc` (n8n + app schema)
 - `media.tar.gz` — the media volume (skipped with a manifest note if no volume exists yet)
@@ -200,16 +220,16 @@ SELECT pipeline, sum(cost_usd) FROM app.cost_ledger
 - `manifest.txt` — UTC time, git commit, versions, file sizes, SHA-256 hashes
 
 Run it nightly (cron / Task Scheduler) and copy the folder off the VPS. The
-script keeps the newest 14 timestamped folders by default (`-Keep N` changes
-that). On Linux use PowerShell 7:
+script keeps the newest 14 timestamped folders by default (`--keep N` changes
+that). On Linux:
 
 ```bash
-0 3 * * * cd /opt/social-automation && pwsh -File ./scripts/backup.ps1
+0 3 * * * cd /opt/social-automation && ./scripts/backup.sh
 ```
 
-The dump is written inside the Postgres container and copied out, so PowerShell
-never re-encodes a binary stream. Each dump is checked for the `PGDMP` header
-before the backup is reported successful.
+The dump is written inside the Postgres container and copied out, so the binary
+stream is never re-encoded. Each dump is checked for the `PGDMP` header before
+the backup is reported successful.
 
 Restore:
 
@@ -263,9 +283,10 @@ docker compose logs -f postgres
 1. Back up.
 2. Pull the new code and read `docs/build-log.md` for schema changes.
 3. `docker compose build studio`
-4. `docker compose up -d studio n8n n8n-worker`
+4. `docker compose up -d studio n8n n8n-worker n8n-task-runner`
 5. Re-import changed workflows.
-6. Run `./scripts/smoke.ps1` against a staging URL (not production data).
+6. Run `./scripts/smoke.sh` (Linux) or `./scripts/smoke.ps1` (Windows) against
+   a staging URL (not production data).
 
 Pin image tags in production. `n8n:latest` is convenient for development but a
 surprise major upgrade during a launch week is not.
@@ -308,13 +329,37 @@ Symptom: approval returns “No connected social accounts” or Postiz 4xx.
 
 ```bash
 docker compose ps
-docker compose logs --tail=200 n8n n8n-worker redis
-docker compose restart n8n-worker
+docker compose logs --tail=200 n8n n8n-worker n8n-task-runner redis
+docker compose restart n8n-worker n8n-task-runner
 ```
 
 If executions stay `running`, check Redis memory (`maxmemory-policy noeviction`)
 and Postgres connections (`max_connections=60`). Do not delete the queue without
 exporting failed executions.
+
+### n8n task runner is down
+
+```bash
+docker compose ps n8n-task-runner
+docker compose logs --tail=100 n8n-task-runner
+docker compose restart n8n-task-runner
+```
+
+Confirm `N8N_RUNNERS_AUTH_TOKEN` matches between n8n and the task runner, and
+that `N8N_RUNNERS_MODE=external` is set on both.
+
+### Studio returns 503 from health / middleware
+
+The Studio middleware validates production environment on startup and returns
+503 when required secrets are missing or `MOCK_MODE=true` / `ALLOW_DEV_LOGIN=true`
+is left on in production. Check:
+
+```bash
+docker compose logs --tail=100 studio
+```
+
+Set the missing secrets, flip `MOCK_MODE=false` and `ALLOW_DEV_LOGIN=false`,
+then restart Studio.
 
 ### Database is down
 
@@ -370,8 +415,10 @@ Postgres, then restart workers. Never point two Compose projects at one volume.
 |---|---|---|
 | `relation "clients" does not exist` | schema not applied / wrong search_path | `npm run db:reset`, check `DATABASE_URL` |
 | `password authentication failed for user "app"` | volume initialized before `01-init.sh` | create role manually or use the `n8n` role |
-| Studio health 503 | DB unreachable | `docker compose logs postgres`, check disk |
+| Studio health 503 | DB unreachable / env validation failed | `docker compose logs postgres`, check disk; `docker compose logs studio` for env errors |
 | Login link never arrives | Resend key missing / `MOCK_MODE=false` | set `RESEND_API_KEY` or `ALLOW_DEV_LOGIN=true` temporarily |
+| Studio 503 on every request | `MOCK_MODE=true` or `ALLOW_DEV_LOGIN=true` in production; missing `STUDIO_API_KEY` / `AUTH_SECRET` / provider keys | Set `MOCK_MODE=false`, `ALLOW_DEV_LOGIN=false`, and configure all required secrets |
+| n8n task runner not running | `N8N_RUNNERS_AUTH_TOKEN` mismatch / `N8N_RUNNERS_MODE` not set | Check token matches on n8n + task runner; restart `n8n-task-runner` |
 | Approve says compliance not passed | flags present | edit copy, save, re-check; never bypass |
 | Video render fails | ffmpeg/font missing | rebuild Studio image; check `FONT_PATH` |
 | n8n cannot reach Studio | wrong `STUDIO_URL` | use `http://studio:3000` inside Compose |
