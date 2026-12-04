@@ -33,7 +33,7 @@ export default async function ListingDetailPage({
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <Link className="small muted" href="/listings">
             ← Listings
@@ -49,17 +49,14 @@ export default async function ListingDetailPage({
           <form action={generateKitAction}>
             <input type="hidden" name="client_id" value={client.id} />
             <input type="hidden" name="id" value={listing.id} />
-            <button className="btn btn-primary" type="submit">
+            <button className="btn btn-primary btn-ripple" type="submit">
               {kit ? "Regenerate kit" : "Generate kit"}
             </button>
           </form>
         </div>
       </div>
 
-      {sp.kit ? <div className="notice notice-ok toast">Kit generated and queued for approval.</div> : null}
-      {sp.error ? <div className="notice notice-danger toast">{sp.error}</div> : null}
-
-      <div className="deck">
+      <div className="deck reveal">
         <div className="stack">
           <div className="card" style={{ overflow: "hidden" }}>
             {kit?.video_urls?.[0] ? (

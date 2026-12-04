@@ -6,6 +6,7 @@ import { initials } from "@/lib/format";
 import { pendingApprovalCount, resolveClient } from "@/lib/queries";
 
 import { Nav, type NavItem } from "./nav";
+import QueryToasts from "../query-toasts";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -54,6 +55,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main className="main">
         <div className="content">{children}</div>
       </main>
+
+      <QueryToasts />
     </div>
   );
 }

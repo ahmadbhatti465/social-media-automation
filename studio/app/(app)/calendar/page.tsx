@@ -72,26 +72,26 @@ export default async function CalendarPage({
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <h1>Calendar</h1>
           <p>Content and appointments in {first.toLocaleString("en-US", { month: "long", year: "numeric" })}.</p>
         </div>
         <div className="actions">
-          <Link className="btn btn-sm" href={`/calendar?month=${key(prev)}`}>
+          <Link className="btn btn-sm btn-ripple" href={`/calendar?month=${key(prev)}`}>
             ← Previous
           </Link>
-          <Link className="btn btn-sm" href="/calendar">
+          <Link className="btn btn-sm btn-ripple" href="/calendar">
             Today
           </Link>
-          <Link className="btn btn-sm" href={`/calendar?month=${key(next)}`}>
+          <Link className="btn btn-sm btn-ripple" href={`/calendar?month=${key(next)}`}>
             Next →
           </Link>
         </div>
       </div>
 
       <div
-        className="card"
+        className="card reveal delay-150"
         style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", overflow: "hidden" }}
       >
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (

@@ -13,7 +13,7 @@ export default async function ListingsPage() {
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <h1>Listings</h1>
           <p>
@@ -22,27 +22,27 @@ export default async function ListingsPage() {
           </p>
         </div>
         <div className="actions">
-          <Link className="btn btn-primary" href="/listings/new">
+          <Link className="btn btn-primary btn-ripple" href="/listings/new">
             New listing
           </Link>
         </div>
       </div>
 
       {listings.length === 0 ? (
-        <div className="card empty">
+        <div className="card empty animate-in delay-150">
           <h3>No listings yet</h3>
           <p>
             Add a listing to generate its marketing kit. You only need the address,
             price and photos — MLS import comes later.
           </p>
-          <Link className="btn btn-primary" href="/listings/new">
+          <Link className="btn btn-primary btn-ripple" href="/listings/new">
             Add the first listing
           </Link>
         </div>
       ) : (
         <div className="grid grid-2">
           {listings.map((listing) => (
-            <article className="card" key={listing.id} style={{ overflow: "hidden" }}>
+            <article className="card reveal animate-in" key={listing.id} style={{ overflow: "hidden" }}>
               {listing.photos?.[0]?.key ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img

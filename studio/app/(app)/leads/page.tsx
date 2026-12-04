@@ -31,7 +31,7 @@ export default async function LeadsPage({
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <h1>Leads</h1>
           <p>
@@ -41,7 +41,7 @@ export default async function LeadsPage({
         </div>
       </div>
 
-      <div className="inline" style={{ marginBottom: 18 }}>
+      <div className="inline animate-in delay-150" style={{ marginBottom: 18 }}>
         {STATUSES.map((s) => (
           <Link
             key={s}
@@ -54,9 +54,9 @@ export default async function LeadsPage({
         ))}
       </div>
 
-      <div className="card">
+      <div className="card reveal delay-225">
         {leads.length === 0 ? (
-          <div className="empty">
+          <div className="empty animate-in delay-300">
             <h3>No leads in this view</h3>
             <p>Inbound leads land here from Zillow, forms, DMs and missed calls.</p>
           </div>

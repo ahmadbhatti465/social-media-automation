@@ -36,7 +36,7 @@ export default async function DashboardPage() {
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <h1>Good {timeOfDay()}, {user.name?.split(" ")[0] || "there"}</h1>
           <p>
@@ -44,22 +44,22 @@ export default async function DashboardPage() {
           </p>
         </div>
         <div className="actions">
-          <Link className="btn" href="/listings/new">
+          <Link className="btn btn-ripple" href="/listings/new">
             New listing
           </Link>
-          <Link className="btn btn-primary" href="/approvals">
+          <Link className="btn btn-primary btn-ripple" href="/approvals">
             Review {pending ? `${pending} drafts` : "queue"}
           </Link>
         </div>
       </div>
 
       <div className="grid grid-4" style={{ marginBottom: 16 }}>
-        <div className="card stat">
+        <div className="card stat reveal delay-75">
           <div className="stat-value">{pending}</div>
           <div className="stat-label">Waiting for approval</div>
           <div className="stat-sub">Nothing publishes without you</div>
         </div>
-        <div className="card stat">
+        <div className="card stat reveal delay-150">
           <div className="stat-value">{report.leads_total}</div>
           <div className="stat-label">New leads · 7 days</div>
           <div className="stat-sub">
@@ -68,14 +68,14 @@ export default async function DashboardPage() {
               : "No contact data yet"}
           </div>
         </div>
-        <div className="card stat">
+        <div className="card stat reveal delay-225">
           <div className="stat-value">{report.appointments_booked}</div>
           <div className="stat-label">Appointments · 7 days</div>
           <div className="stat-sub">
             {report.calls_booked} booked by the caller
           </div>
         </div>
-        <div className="card stat">
+        <div className="card stat reveal delay-300">
           <div className="stat-value">{money(mtd)}</div>
           <div className="stat-label">API spend · this month</div>
           <div className="stat-sub">Cap {money(client.monthly_cost_cap_usd)}</div>
@@ -83,7 +83,7 @@ export default async function DashboardPage() {
       </div>
 
       <div className="grid grid-2" style={{ alignItems: "start" }}>
-        <div className="card">
+        <div className="card reveal delay-375">
           <div className="card-head">
             <h2>Needs you</h2>
             <Link className="small muted" href="/approvals">
@@ -130,7 +130,7 @@ export default async function DashboardPage() {
           </div>
         </div>
 
-        <div className="card">
+        <div className="card reveal delay-450">
           <div className="card-head">
             <h2>Upcoming appointments</h2>
             <Link className="small muted" href="/calendar">
@@ -158,7 +158,7 @@ export default async function DashboardPage() {
           </div>
         </div>
 
-        <div className="card">
+        <div className="card reveal delay-525">
           <div className="card-head">
             <h2>Recent calls</h2>
             <Link className="small muted" href="/calls">
@@ -196,7 +196,7 @@ export default async function DashboardPage() {
           </div>
         </div>
 
-        <div className="card">
+        <div className="card reveal delay-600">
           <div className="card-head">
             <h2>This month</h2>
             <Link className="small muted" href="/analytics">

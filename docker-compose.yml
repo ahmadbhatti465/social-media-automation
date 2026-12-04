@@ -75,7 +75,7 @@ services:
       retries: 20
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-2.49.9}
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-2.50.6}
     restart: unless-stopped
     environment:
       <<: *n8n-env
@@ -99,7 +99,7 @@ services:
       start_period: 60s
 
   n8n-worker:
-    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-2.49.9}
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-2.50.6}
     restart: unless-stopped
     command: worker --concurrency=2
     environment:
@@ -114,7 +114,7 @@ services:
   # Production: external task runner isolates execution from the n8n main process.
   # Runs `n8n task-runner` with N8N_RUNNERS_MODE=external on the main instance.
   n8n-task-runner:
-    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-2.49.9}
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-2.50.6}
     restart: unless-stopped
     command: task-runner
     environment:

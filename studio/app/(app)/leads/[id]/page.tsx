@@ -35,7 +35,7 @@ export default async function LeadDetailPage({
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <Link className="small muted" href="/leads">
             ← Leads
@@ -52,7 +52,7 @@ export default async function LeadDetailPage({
             <form action={startCallAction}>
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="id" value={lead.id} />
-              <button className="btn btn-primary" type="submit">
+              <button className="btn btn-primary btn-ripple" type="submit">
                 Call now
               </button>
             </form>
@@ -60,20 +60,14 @@ export default async function LeadDetailPage({
           <form action={scoreLeadAction}>
             <input type="hidden" name="client_id" value={client.id} />
             <input type="hidden" name="id" value={lead.id} />
-            <button className="btn" type="submit">
+            <button className="btn btn-ripple" type="submit">
               Re-score
             </button>
           </form>
         </div>
       </div>
 
-      {sp.sent ? <div className="notice notice-ok toast">Message sent.</div> : null}
-      {sp.called ? <div className="notice notice-ok toast">Call queued.</div> : null}
-      {sp.scored ? <div className="notice notice-ok toast">Rescored.</div> : null}
-      {sp.dnc ? <div className="notice notice-warn toast">Marked do-not-call.</div> : null}
-      {sp.error ? <div className="notice notice-danger toast">{sp.error}</div> : null}
-
-      <div className="deck">
+      <div className="deck reveal">
         <div className="stack">
           <div className="card card-pad">
             <div className="spread" style={{ marginBottom: 12 }}>
@@ -136,7 +130,7 @@ export default async function LeadDetailPage({
                 <input type="hidden" name="client_id" value={client.id} />
                 <input type="hidden" name="id" value={lead.id} />
                 <input type="hidden" name="channel" value="sms" />
-                <button className="btn btn-block" type="submit" disabled={!lead.phone}>
+                <button className="btn btn-ripple btn-block" type="submit" disabled={!lead.phone}>
                   Send SMS
                 </button>
               </form>
@@ -144,7 +138,7 @@ export default async function LeadDetailPage({
                 <input type="hidden" name="client_id" value={client.id} />
                 <input type="hidden" name="id" value={lead.id} />
                 <input type="hidden" name="channel" value="email" />
-                <button className="btn btn-block" type="submit" disabled={!lead.email}>
+                <button className="btn btn-ripple btn-block" type="submit" disabled={!lead.email}>
                   Send email
                 </button>
               </form>
@@ -152,7 +146,7 @@ export default async function LeadDetailPage({
                 <input type="hidden" name="client_id" value={client.id} />
                 <input type="hidden" name="id" value={lead.id} />
                 <input type="hidden" name="reason" value="marked in Studio" />
-                <button className="btn btn-danger btn-block" type="submit">
+                <button className="btn btn-danger btn-ripple btn-block" type="submit">
                   Mark do-not-call
                 </button>
               </form>

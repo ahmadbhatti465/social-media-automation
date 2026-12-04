@@ -22,6 +22,7 @@ export default async function LoginPage({
 
   return (
     <main
+      className="animate-in delay-75"
       style={{
         minHeight: "100vh",
         display: "grid",
@@ -52,7 +53,7 @@ export default async function LoginPage({
           </p>
         </div>
 
-        <div className="card card-pad">
+        <div className="card card-pad reveal delay-150">
           {error ? <div className="notice notice-danger toast">{error}</div> : null}
           {sp.sent ? (
             <div className="notice notice-ok toast">
@@ -76,7 +77,7 @@ export default async function LoginPage({
                 required
               />
             </div>
-            <button className="btn btn-primary btn-block" type="submit">
+            <button className="btn btn-primary btn-ripple btn-block" type="submit">
               Continue
             </button>
           </form>

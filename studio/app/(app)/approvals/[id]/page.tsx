@@ -49,7 +49,7 @@ export default async function ContentDetailPage({
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <Link className="small muted" href="/approvals">
             ← Approvals
@@ -65,7 +65,7 @@ export default async function ContentDetailPage({
             <form action={produceAction}>
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="id" value={item.id} />
-              <button className="btn btn-primary" type="submit">
+              <button className="btn btn-primary btn-ripple" type="submit">
                 Generate copy + media
               </button>
             </form>
@@ -73,7 +73,7 @@ export default async function ContentDetailPage({
             <form action={regenerateAction}>
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="id" value={item.id} />
-              <button className="btn" type="submit">
+              <button className="btn btn-ripple" type="submit">
                 Regenerate
               </button>
             </form>
@@ -81,11 +81,7 @@ export default async function ContentDetailPage({
         </div>
       </div>
 
-      {sp.saved ? <div className="notice notice-ok toast">Saved.</div> : null}
-      {sp.regenerated ? <div className="notice notice-ok toast">Regenerated.</div> : null}
-      {sp.error ? <div className="notice notice-danger toast">{sp.error}</div> : null}
-
-      <div className="deck">
+      <div className="deck reveal">
         <div className="stack">
           <div className="card" style={{ overflow: "hidden" }}>
             {src && item.media_kind === "video" ? (
@@ -229,7 +225,7 @@ export default async function ContentDetailPage({
                 </div>
               </div>
 
-              <button className="btn btn-block" type="submit">
+              <button className="btn btn-ripple btn-block" type="submit">
                 Save changes
               </button>
             </form>
@@ -242,7 +238,7 @@ export default async function ContentDetailPage({
                   <input type="hidden" name="client_id" value={client.id} />
                   <input type="hidden" name="id" value={item.id} />
                   <input type="hidden" name="caption" value={item.caption} />
-                  <button className="btn btn-primary btn-block" type="submit">
+                  <button className="btn btn-primary btn-ripple btn-block" type="submit">
                     Approve &amp; schedule
                   </button>
                 </form>
@@ -263,7 +259,7 @@ export default async function ContentDetailPage({
                   placeholder="What should change?"
                   aria-label="Rejection note"
                 />
-                <button className="btn btn-danger btn-block" type="submit">
+                <button className="btn btn-danger btn-ripple btn-block" type="submit">
                   Reject with note
                 </button>
               </form>

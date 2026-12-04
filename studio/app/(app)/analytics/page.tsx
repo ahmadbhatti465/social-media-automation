@@ -24,7 +24,7 @@ export default async function AnalyticsPage({
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <h1>Analytics</h1>
           <p>Seven-day performance, this month's funnel, and what running it costs.</p>
@@ -32,36 +32,37 @@ export default async function AnalyticsPage({
         <div className="actions">
           <form action={weeklyReportAction}>
             <input type="hidden" name="client_id" value={client.id} />
-            <button className="btn" type="submit">
+            <button className="btn btn-primary btn-ripple" type="submit">
               Email this report
             </button>
           </form>
         </div>
       </div>
 
-      {sp.report ? <div className="notice notice-ok toast">Report sent.</div> : null}
-
       <div className="grid grid-4" style={{ marginBottom: 16 }}>
-        <Metric value={num(report.leads_total)} label="Leads · 7 days" sub={`${report.month_leads} this month`} />
+        <Metric value={num(report.leads_total)} label="Leads · 7 days" sub={`${report.month_leads} this month`} delay="75" />
         <Metric
           value={report.median_first_contact_s ? `${Math.round(report.median_first_contact_s)}s` : "—"}
           label="Median first contact"
           sub="Target is under 60 seconds"
+          delay="150"
         />
         <Metric
           value={num(report.appointments_booked)}
           label="Appointments · 7 days"
           sub={`${report.calls_booked} from calls`}
+          delay="225"
         />
         <Metric
           value={money(report.cost_usd)}
           label="API spend · 7 days"
           sub={`${money(f?.cost_month ?? 0)} month to date`}
+          delay="300"
         />
       </div>
 
       <div className="grid grid-2" style={{ alignItems: "start" }}>
-        <div className="card">
+        <div className="card reveal delay-375">
           <div className="card-head">
             <h2>Funnel · all time</h2>
             <span className="badge">{f?.leads ?? 0} leads</span>
@@ -85,7 +86,7 @@ export default async function AnalyticsPage({
           </div>
         </div>
 
-        <div className="card">
+        <div className="card reveal delay-450">
           <div className="card-head">
             <h2>Spend by pipeline</h2>
             <span className="badge">{money(f?.cost_month ?? 0)}</span>
@@ -125,7 +126,7 @@ export default async function AnalyticsPage({
           </div>
         </div>
 
-        <div className="card">
+        <div className="card reveal delay-525">
           <div className="card-head">
             <h2>Content</h2>
           </div>
@@ -138,7 +139,7 @@ export default async function AnalyticsPage({
           </div>
         </div>
 
-        <div className="card">
+        <div className="card reveal delay-600">
           <div className="card-head">
             <h2>Leads by source</h2>
           </div>
@@ -166,9 +167,19 @@ export default async function AnalyticsPage({
   );
 }
 
-function Metric({ value, label, sub }: { value: string; label: string; sub?: string }) {
+function Metric({
+  value,
+  label,
+  sub,
+  delay = "75",
+}: {
+  value: string;
+  label: string;
+  sub?: string;
+  delay?: string;
+}) {
   return (
-    <div className="card stat">
+    <div className={`card stat reveal delay-${delay}`}>
       <div className="stat-value">{value}</div>
       <div className="stat-label">{label}</div>
       {sub ? <div className="stat-sub">{sub}</div> : null}

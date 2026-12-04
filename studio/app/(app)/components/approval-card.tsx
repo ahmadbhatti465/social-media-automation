@@ -8,7 +8,7 @@ export function ApprovalCard({ item }: { item: ContentItem }) {
   const src = item.media_key ? mediaUrl(item.media_key) : "";
 
   return (
-    <article className="card" style={{ overflow: "hidden" }}>
+    <article className="card animate-in" style={{ overflow: "hidden" }}>
       <div style={{ position: "relative" }}>
         {src && item.media_kind === "video" ? (
           <video

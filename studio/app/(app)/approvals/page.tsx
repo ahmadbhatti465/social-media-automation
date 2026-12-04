@@ -39,7 +39,7 @@ export default async function ApprovalsPage({
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <h1>Approvals</h1>
           <p>
@@ -52,7 +52,7 @@ export default async function ApprovalsPage({
           <form action={ideateAction}>
             <input type="hidden" name="client_id" value={client.id} />
             <input type="hidden" name="count" value="3" />
-            <button className="btn" type="submit">
+            <button className="btn btn-ripple" type="submit">
               Draft 3 ideas
             </button>
           </form>
@@ -60,7 +60,7 @@ export default async function ApprovalsPage({
             <form action={batchApproveAction}>
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="ids" value={approvable.map((i) => i.id).join(",")} />
-              <button className="btn btn-primary" type="submit">
+              <button className="btn btn-primary btn-ripple" type="submit">
                 Approve all {approvable.length}
               </button>
             </form>
@@ -68,22 +68,7 @@ export default async function ApprovalsPage({
         </div>
       </div>
 
-      {sp.approved ? (
-        <div className="notice notice-ok toast">Approved. Your presence was required.</div>
-      ) : null}
-      {sp.rejected ? (
-        <div className="notice notice-warn toast">Rejected — the note goes back to the writer.</div>
-      ) : null}
-      {sp.batch ? (
-        <div className="notice notice-ok toast">Approved {sp.batch} items.</div>
-      ) : null}
-      {sp.ideated ? (
-        <div className="notice notice-ok toast">
-          New ideas drafted. Open one and generate its media.
-        </div>
-      ) : null}
-
-      <div className="inline" style={{ marginBottom: 18 }}>
+      <div className="inline animate-in delay-150" style={{ marginBottom: 18 }}>
         {FILTERS.map((f) => (
           <Link
             key={f.key}
@@ -97,7 +82,7 @@ export default async function ApprovalsPage({
       </div>
 
       {items.length === 0 ? (
-        <div className="card empty">
+        <div className="card empty animate-in delay-225">
           <h3>Nothing here</h3>
           <p>
             Draft a few ideas, or wait for the scheduled content engine to fill the queue.

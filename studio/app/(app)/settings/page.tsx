@@ -27,17 +27,15 @@ export default async function SettingsPage({
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <h1>Settings</h1>
           <p>Brand voice, posting targets, and what is connected.</p>
         </div>
       </div>
 
-      {sp.saved ? <div className="notice notice-ok toast">Settings saved.</div> : null}
-
       <div className="grid grid-2" style={{ alignItems: "start" }}>
-        <div className="card card-pad">
+        <div className="card card-pad reveal delay-150">
           <form action={saveSettingsAction}>
             <input type="hidden" name="client_id" value={client.id} />
 
@@ -156,13 +154,13 @@ export default async function SettingsPage({
             </div>
 
             <input type="hidden" name="timezone" value={client.timezone} />
-            <button className="btn btn-primary btn-block" type="submit">
+            <button className="btn btn-primary btn-ripple btn-block" type="submit">
               Save settings
             </button>
           </form>
         </div>
 
-        <div className="stack">
+        <div className="stack reveal delay-225">
           <div className="card card-pad">
             <div className="spread" style={{ marginBottom: 12 }}>
               <b className="small">Integration mode</b>

@@ -14,7 +14,7 @@ export default async function NewListingPage() {
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <Link className="small muted" href="/listings">
             ← Listings
@@ -24,7 +24,7 @@ export default async function NewListingPage() {
         </div>
       </div>
 
-      <form action={createListingAction} className="grid" style={{ gridTemplateColumns: "1.3fr 1fr" }}>
+      <form action={createListingAction} className="grid reveal" style={{ gridTemplateColumns: "1.3fr 1fr" }}>
         <input type="hidden" name="client_id" value={client.id} />
 
         <div className="stack">
@@ -126,7 +126,7 @@ export default async function NewListingPage() {
               <li>Compliance gate before approval</li>
             </ul>
             <hr className="hr" />
-            <button className="btn btn-primary btn-block" type="submit">
+            <button className="btn btn-primary btn-ripple btn-block" type="submit">
               Create &amp; generate kit
             </button>
             <p className="tiny faint" style={{ marginBottom: 0 }}>

@@ -19,7 +19,7 @@ export default async function CallsPage() {
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head animate-in delay-75">
         <div>
           <h1>Calls</h1>
           <p>
@@ -30,27 +30,27 @@ export default async function CallsPage() {
       </div>
 
       <div className="grid grid-3" style={{ marginBottom: 16 }}>
-        <div className="card stat">
+        <div className="card stat reveal delay-75">
           <div className="stat-value">{calls.length}</div>
           <div className="stat-label">Calls this period</div>
         </div>
-        <div className="card stat">
+        <div className="card stat reveal delay-150">
           <div className="stat-value">{booked}</div>
           <div className="stat-label">Booked</div>
           <div className="stat-sub">
             {calls.length ? `${Math.round((booked / calls.length) * 100)}% booking rate` : "—"}
           </div>
         </div>
-        <div className="card stat">
+        <div className="card stat reveal delay-225">
           <div className="stat-value">{money(totalCost)}</div>
           <div className="stat-label">Voice spend</div>
           <div className="stat-sub">{report.calls_total} calls · 7 days</div>
         </div>
       </div>
 
-      <div className="card">
+      <div className="card reveal delay-300">
         {calls.length === 0 ? (
-          <div className="empty">
+          <div className="empty animate-in delay-375">
             <h3>No calls yet</h3>
             <p>
               The caller only dials leads with a phone number, no DNC flag, and inside
