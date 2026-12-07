@@ -16,6 +16,7 @@
     "@aws-sdk/client-s3": "3.726.1",
     "@aws-sdk/s3-request-presigner": "3.726.1",
     "ffmpeg-static": "^5.2.0",
+    "ioredis": "^6.1.1",
     "next": "15.5.29",
     "openai": "4.79.1",
     "pg": "8.13.1",
