@@ -306,6 +306,17 @@ export function availableSlots(client: Client, count = 4): Date[] {
   return slots;
 }
 
+/** Checks DNC and TCPA quiet hours (8am–8pm in client timezone) before any SMS. */
+async function canSendSms(lead: Lead, client: Client): Promise<{ ok: boolean; reason: string }> {
+  if (lead.dnc_at) {
+    return { ok: false, reason: "lead is on do-not-call" };
+  }
+  if (!quietHoursOk(client.timezone)) {
+    return { ok: false, reason: "outside quiet hours (8am–8pm)" };
+  }
+  return { ok: true, reason: "" };
+}
+
 export async function handleToolCalls(payload: Record<string, any>) {
   const message = payload.message || payload;
   const callMeta = (message.call && message.call.metadata) || {};
@@ -358,11 +369,29 @@ export async function handleToolCalls(payload: Record<string, any>) {
           [lead.id, JSON.stringify({ slot_at: start.toISOString(), end: end.toISOString() })],
         );
         const confirm = `Booked for ${start.toLocaleString("en-US", { dateStyle: "full", timeStyle: "short" })}. You will get a text confirmation.`;
-        if (lead.phone) await sendSms(lead.phone, confirm);
-        result = confirm;
+        if (lead.phone) {
+          const smsCheck = await canSendSms(lead, client);
+          if (smsCheck.ok) {
+            await sendSms(lead.phone, confirm);
+            result = confirm;
+          } else {
+            result = `${confirm} Text confirmation not sent: ${smsCheck.reason}.`;
+          }
+        } else {
+          result = confirm;
+        }
       } else if (name === "send_sms_summary") {
-        if (lead.phone) await sendSms(lead.phone, String(args.message || ""));
-        result = "Text sent.";
+        if (lead.phone) {
+          const smsCheck = await canSendSms(lead, client);
+          if (smsCheck.ok) {
+            await sendSms(lead.phone, String(args.message || ""));
+            result = "Text sent.";
+          } else {
+            result = `Text not sent: ${smsCheck.reason}.`;
+          }
+        } else {
+          result = "Text not sent: lead has no phone number.";
+        }
       } else if (name === "transfer_to_human") {
         await sql(
           `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'escalation', $2)`,
