@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Image } from "./icons";
 
 interface Photo {
   key: string;
@@ -11,6 +12,7 @@ export function PhotoUploader({ name = "photos" }: { name?: string }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [busy, setBusy] = useState(0);
   const [error, setError] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
 
   async function upload(files: FileList | null) {
     if (!files?.length) return;
@@ -39,30 +41,26 @@ export function PhotoUploader({ name = "photos" }: { name?: string }) {
       <input type="hidden" name={name} value={JSON.stringify(photos)} />
 
       <label
-        className="card"
-        style={{
-          padding: 22,
-          display: "grid",
-          placeItems: "center",
-          textAlign: "center",
-          cursor: "pointer",
-          borderStyle: "dashed",
-        }}
+        className="card dropzone hover-lift"
+        onClick={(e) => { if (e.target === e.currentTarget) fileInput.current?.click(); }}
+        style={{ cursor: "pointer" }}
       >
         <input
+          ref={fileInput}
           type="file"
           accept="image/*"
           multiple
           hidden
           onChange={(e) => upload(e.target.files)}
         />
-        <div>
-          <b className="small">
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+          <div style={{ width: 40, height: 40, borderRadius: 12, background: "var(--surface-2)", border: "1px solid var(--border)", display: "grid", placeItems: "center", color: "var(--muted)" }}>
+            <Image size={20} />
+          </div>
+          <b className="small" style={{ color: "var(--ink)" }}>
             {busy ? `Uploading ${busy}…` : "Add listing photos"}
           </b>
-          <div className="tiny faint" style={{ marginTop: 4 }}>
-            JPG or PNG · first photo becomes the cover
-          </div>
+          <div className="tiny faint">JPG or PNG · first photo becomes the cover</div>
         </div>
       </label>
 
@@ -71,9 +69,9 @@ export function PhotoUploader({ name = "photos" }: { name?: string }) {
       {photos.length ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
           {photos.map((p) => (
-            <div key={p.key} className="media" style={{ aspectRatio: "1 / 1" }}>
+            <div key={p.key} className="media media-square hover-lift" style={{ position: "relative" }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/api/media/${p.key}`} alt={p.alt || ""} />
+              <img src={`/api/media/${p.key}`} alt={p.alt || ""} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
             </div>
           ))}
         </div>

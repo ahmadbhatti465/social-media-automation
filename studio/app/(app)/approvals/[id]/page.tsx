@@ -12,8 +12,7 @@ import { requireUser } from "@/lib/auth";
 import { fmtDateTime, relative, titleCase } from "@/lib/format";
 import { getContent, resolveClient } from "@/lib/queries";
 import { mediaUrl } from "@/lib/storage";
-
-export const dynamic = "force-dynamic";
+import { ShieldCheck, AlertCircle, ChevronRight, Play, Lock } from "../../components/icons";
 
 function dtLocal(value: string | null): string {
   if (!value) return "";
@@ -55,9 +54,11 @@ export default async function ContentDetailPage({
             ← Approvals
           </Link>
           <h1 style={{ marginTop: 6 }}>{item.hook}</h1>
-          <p>
-            {titleCase(item.type)} · {titleCase(item.pillar)} ·{" "}
-            {titleCase(item.status.replace("_", " "))} · updated {relative(item.updated_at)}
+          <p style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span className="badge">{titleCase(item.type)}</span>
+            <span className="badge">{titleCase(item.pillar)}</span>
+            <span className="badge">{titleCase(item.status.replace("_", " "))}</span>
+            <span className="tiny faint">updated {relative(item.updated_at)}</span>
           </p>
         </div>
         <div className="actions">
@@ -66,6 +67,7 @@ export default async function ContentDetailPage({
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="id" value={item.id} />
               <button className="btn btn-primary btn-ripple" type="submit">
+                <Play size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
                 Generate copy + media
               </button>
             </form>
@@ -74,6 +76,7 @@ export default async function ContentDetailPage({
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="id" value={item.id} />
               <button className="btn btn-ripple" type="submit">
+                <Lock size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
                 Regenerate
               </button>
             </form>
@@ -84,19 +87,22 @@ export default async function ContentDetailPage({
       <div className="deck reveal">
         <div className="stack">
           <div className="card" style={{ overflow: "hidden" }}>
-            {src && item.media_kind === "video" ? (
-              <video src={src} controls playsInline style={{ width: "100%" }} />
-            ) : src ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={src} alt="" style={{ width: "100%" }} />
-            ) : (
-              <div className="media-placeholder">
-                <span>No media yet — generate to render the visual.</span>
-              </div>
-            )}
+            <div style={{ width: "100%", height: 320, overflow: "hidden" }}>
+              {src && item.media_kind === "video" ? (
+                <video src={src} controls playsInline style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              ) : src ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              ) : (
+                <div className="media-placeholder" style={{ height: "100%", padding: 0 }}>
+                  <Play size={28} style={{ opacity: 0.45, marginBottom: 10, display: "block" }} />
+                  <span>No media yet — generate to render the visual.</span>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="card card-pad">
+          <div className="card card-pad hover-lift">
             <div className="spread" style={{ marginBottom: 10 }}>
               <b className="small">Compliance gate</b>
               {compliance?.passed ? (
@@ -112,12 +118,17 @@ export default async function ContentDetailPage({
               <div className="stack">
                 {flags.map((f) => (
                   <div key={f.term} className="notice notice-danger">
-                    <b>{f.term}</b>
-                    <div className="small" style={{ marginTop: 2 }}>
-                      {f.reason}
-                    </div>
-                    <div className="small" style={{ marginTop: 4, opacity: 0.85 }}>
-                      → {f.suggestion}
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                      <AlertCircle size={14} style={{ flex: "0 0 auto", marginTop: 1 }} />
+                      <div>
+                        <b>{f.term}</b>
+                        <div className="small" style={{ marginTop: 2 }}>
+                          {f.reason}
+                        </div>
+                        <div className="small" style={{ marginTop: 4, opacity: 0.85 }}>
+                          → {f.suggestion}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -138,7 +149,7 @@ export default async function ContentDetailPage({
         </div>
 
         <div className="stack">
-          <div className="card card-pad">
+          <div className="card card-pad hover-lift">
             <form action={updateContentAction}>
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="id" value={item.id} />
@@ -226,12 +237,13 @@ export default async function ContentDetailPage({
               </div>
 
               <button className="btn btn-ripple btn-block" type="submit">
+                <Lock size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
                 Save changes
               </button>
             </form>
           </div>
 
-          <div className="card card-pad">
+          <div className="card card-pad hover-lift">
             <div className="stack">
               {canApprove ? (
                 <form action={approveAction}>
@@ -239,6 +251,7 @@ export default async function ContentDetailPage({
                   <input type="hidden" name="id" value={item.id} />
                   <input type="hidden" name="caption" value={item.caption} />
                   <button className="btn btn-primary btn-ripple btn-block" type="submit">
+                    <ShieldCheck size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
                     Approve &amp; schedule
                   </button>
                 </form>
@@ -250,7 +263,7 @@ export default async function ContentDetailPage({
                 </div>
               )}
 
-              <form action={rejectAction} className="stack">
+              <form action={rejectAction} className="stack" style={{ marginTop: 10 }}>
                 <input type="hidden" name="client_id" value={client.id} />
                 <input type="hidden" name="id" value={item.id} />
                 <input
@@ -274,7 +287,7 @@ export default async function ContentDetailPage({
           </div>
 
           {item.feedback ? (
-            <div className="card card-pad">
+            <div className="card card-pad hover-lift">
               <div className="label" style={{ marginBottom: 6 }}>
                 Last feedback
               </div>

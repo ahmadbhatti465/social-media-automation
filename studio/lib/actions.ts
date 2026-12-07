@@ -1,14 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { clearSessionCookie, requireUser } from "./auth";
 import {
+  clearSessionCookie,
   consumeLoginToken,
   createLoginToken,
+  normalizeEmail,
+  requireUser,
   setSessionCookie,
+  signIn,
+  signUp,
 } from "./auth";
+import { rateLimit, resetRateLimit } from "./rate-limit";
 import * as content from "./content";
 import { sql } from "./db";
 import { sendEmail } from "./email";
@@ -298,15 +304,124 @@ export async function logoutAction(): Promise<void> {
 }
 
 // ── auth ───────────────────────────────────────────────────────────────────
+
+function authRedirect(path: string, params: Record<string, string | undefined>): never {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value) query.set(key, value.slice(0, 254));
+  }
+  const suffix = query.size ? `?${query.toString()}` : "";
+  redirect(`${path}${suffix}`);
+}
+
+async function clientIp(): Promise<string> {
+  const h = await headers();
+  // Prefer the proxy-set value. With a chain, the last hop is the one added by
+  // our trusted reverse proxy, not a value the client may have supplied.
+  const forwarded = h
+    .get("x-forwarded-for")
+    ?.split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .at(-1);
+  return h.get("x-real-ip")?.trim() || forwarded || "local";
+}
+
+/** Create a workspace + owner account, then send the user to sign in. */
+export async function signupAction(fd: FormData): Promise<void> {
+  const name = str(fd, "name");
+  const email = normalizeEmail(str(fd, "email"));
+  const company = str(fd, "company");
+  const city = str(fd, "city");
+  const password = String(fd.get("password") ?? "");
+  const confirm = String(fd.get("confirm") ?? "");
+
+  const ip = await clientIp();
+  const perIp = rateLimit(`signup:ip:${ip}`, 10, 60 * 60 * 1000);
+  const perEmail = email
+    ? rateLimit(`signup:email:${email}`, 5, 60 * 60 * 1000)
+    : { ok: true };
+  if (!perIp.ok || !perEmail.ok) {
+    authRedirect("/signup", {
+      error: "rate",
+      name,
+      email,
+      company,
+      city,
+    });
+  }
+
+  const result = await signUp({
+    name,
+    email,
+    password,
+    confirm,
+    company,
+    city,
+  });
+
+  if (!result.ok) {
+    authRedirect("/signup", {
+      error: result.code,
+      name,
+      email,
+      company,
+      city,
+    });
+  }
+
+  // Deliberately require a fresh sign-in: it confirms the password the user
+  // just chose and keeps the account-creation and login paths independent.
+  resetRateLimit(`signup:email:${email}`);
+  authRedirect("/login", { created: "1", email });
+}
+
 export async function loginAction(fd: FormData): Promise<void> {
-  const email = str(fd, "email").toLowerCase();
-  if (!email) redirect("/login?error=email");
+  const email = normalizeEmail(str(fd, "email"));
+  // Passwords are case- and space-sensitive; never trim them.
+  const password = String(fd.get("password") ?? "");
+  if (!email) authRedirect("/login", { error: "email" });
+
+  const ip = await clientIp();
+  const perIdentity = rateLimit(`login:id:${ip}:${email}`, 6, 15 * 60 * 1000);
+  const perIp = rateLimit(`login:ip:${ip}`, 30, 15 * 60 * 1000);
+  if (!perIdentity.ok || !perIp.ok) {
+    authRedirect("/login", { error: "rate", email });
+  }
+
+  const result = await signIn(email, password);
+  if (!result.ok) {
+    authRedirect("/login", { error: result.code, email });
+  }
+
+  resetRateLimit(`login:id:${ip}:${email}`);
+  await setSessionCookie(result.user.id);
+  redirect("/");
+}
+
+/**
+ * Optional passwordless fallback for legacy accounts (and a recovery path when
+ * a password is forgotten). Dev mode still signs in immediately outside prod.
+ */
+export async function requestLoginLinkAction(fd: FormData): Promise<void> {
+  const email = normalizeEmail(str(fd, "email"));
+  if (!email) authRedirect("/login", { mode: "link", error: "email" });
+
+  const ip = await clientIp();
+  const perIp = rateLimit(`link:ip:${ip}`, 10, 15 * 60 * 1000);
+  const perEmail = rateLimit(`link:email:${email}`, 5, 15 * 60 * 1000);
+  if (!perIp.ok || !perEmail.ok) {
+    authRedirect("/login", { mode: "link", error: "rate", email });
+  }
 
   const token = await createLoginToken(email);
-  if (!token) redirect("/login?error=unknown");
+  if (!token) {
+    // Do not reveal whether an account exists.
+    authRedirect("/login", { mode: "link", sent: "1", email });
+  }
 
-  // Dev login is only available outside production. In production every sign-in
-  // must go through the real magic-link email flow (Resend configured).
+  // Dev login is only available outside production. In production every
+  // sign-in link must be delivered through the real email provider.
   const devMode =
     process.env.NODE_ENV !== "production" &&
     (process.env.MOCK_MODE === "true" ||
@@ -314,19 +429,24 @@ export async function loginAction(fd: FormData): Promise<void> {
       !process.env.RESEND_API_KEY);
 
   if (devMode) {
-    const userId = await consumeLoginToken(token);
-    if (!userId) redirect("/login?error=expired");
+    const userId = await consumeLoginToken(token!);
+    if (!userId) authRedirect("/login", { mode: "link", error: "expired" });
     await setSessionCookie(userId!);
-    redirect("/approvals");
+    redirect("/");
   }
 
   const appUrl = (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
   const url = `${appUrl}/api/auth/callback?token=${token}`;
-  await sendEmail({
-    to: email,
-    subject: "Your Studio sign-in link",
-    html: `<p><a href="${url}">Sign in to Studio</a></p><p>This link expires in 30 minutes.</p>`,
-    text: `Sign in: ${url}`,
-  });
-  redirect("/login?sent=1");
+  try {
+    await sendEmail({
+      to: email,
+      subject: "Your Studio sign-in link",
+      html: `<p><a href="${url}">Sign in to Studio</a></p><p>This link expires in 30 minutes.</p>`,
+      text: `Sign in: ${url}`,
+    });
+  } catch (err) {
+    console.error("[auth] sign-in link email failed", err);
+    authRedirect("/login", { mode: "link", error: "delivery", email });
+  }
+  authRedirect("/login", { mode: "link", sent: "1", email });
 }

@@ -67,8 +67,11 @@ Then open:
 - n8n — http://localhost:5678
 - Health — http://localhost:3000/api/v1/health
 
-Dev login: enter `owner@example.com` (or the one in `DEV_LOGIN_EMAIL`). With
-`MOCK_MODE=true` you are signed in immediately; no email is sent.
+Sign in at `http://localhost:3000/login` with `owner@example.com` / `demo1234`
+(or `agent@example.com` / `demo1234`). You can also create a fresh workspace at
+`/signup`; new accounts use email + password, and every account gets its own
+client workspace. Outside production the optional one-time email link signs in
+immediately when `MOCK_MODE=true`; no email is sent.
 
 Everything runs in **MOCK_MODE** by default: no external API calls, no keys
 needed. Images are deterministic SVGs, videos are rendered locally with ffmpeg,
@@ -85,7 +88,8 @@ live.
 ```
 
 Demo accounts: `owner@example.com` (owner, sees every client) and
-`agent@example.com` (client user, scoped to `demo-agent`).
+`agent@example.com` (client user, scoped to `demo-agent`). Both use the password
+`demo1234`.
 
 ## Commands
 
@@ -127,6 +131,9 @@ you run separately.
 
 - Studio connects as the least-privilege `app` Postgres role, scoped to the
   `app` schema. `db:reset` re-grants privileges after rebuilding the schema.
+- Passwords are hashed with salted scrypt; sign-in and signup are rate-limited.
+  Email addresses are matched case-insensitively and each new account creates
+  its own client workspace in a single transaction.
 - API routes require `STUDIO_API_KEY` and fail closed in production.
 - Webhooks accept `VAPI_WEBHOOK_SECRET` / `POSTIZ_WEBHOOK_SECRET`, with an
   API-key fallback.

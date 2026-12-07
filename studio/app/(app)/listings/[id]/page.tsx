@@ -5,6 +5,7 @@ import { generateKitAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
 import { fmtDate, money, titleCase } from "@/lib/format";
 import { getListing, getListingKit, resolveClient } from "@/lib/queries";
+import { ImagePlus, ChevronRight, Play } from "../../components/icons";
 
 export const dynamic = "force-dynamic";
 
@@ -39,10 +40,12 @@ export default async function ListingDetailPage({
             ← Listings
           </Link>
           <h1 style={{ marginTop: 6 }}>{listing.address}</h1>
-          <p>
-            {listing.city} · {money(listing.price)} · {listing.beds} bd ·{" "}
-            {listing.baths} ba · {listing.sqft?.toLocaleString()} sqft · listed{" "}
-            {fmtDate(listing.list_date)}
+          <p style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span className="badge">{listing.city}</span>
+            <span className="badge">{money(listing.price)}</span>
+            <span className="badge">{listing.beds} bd · {listing.baths} ba</span>
+            <span className="badge">{listing.sqft?.toLocaleString()} sqft</span>
+            <span className="badge">listed {fmtDate(listing.list_date)}</span>
           </p>
         </div>
         <div className="actions">
@@ -50,6 +53,7 @@ export default async function ListingDetailPage({
             <input type="hidden" name="client_id" value={client.id} />
             <input type="hidden" name="id" value={listing.id} />
             <button className="btn btn-primary btn-ripple" type="submit">
+              <Play size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
               {kit ? "Regenerate kit" : "Generate kit"}
             </button>
           </form>
@@ -60,25 +64,26 @@ export default async function ListingDetailPage({
         <div className="stack">
           <div className="card" style={{ overflow: "hidden" }}>
             {kit?.video_urls?.[0] ? (
-              <video src={kit.video_urls[0]} controls playsInline style={{ width: "100%" }} />
+              <video src={kit.video_urls[0]} controls playsInline style={{ width: "100%", height: 320, objectFit: "cover" }} />
             ) : listing.photos?.[0]?.key ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={`/api/media/${listing.photos[0].key}`} alt="" style={{ width: "100%" }} />
+              <img src={`/api/media/${listing.photos[0].key}`} alt="" style={{ width: "100%", height: 320, objectFit: "cover" }} />
             ) : (
-              <div className="media-placeholder">
+              <div className="media-placeholder" style={{ height: 320, padding: 0 }}>
+                <ImagePlus size={28} style={{ opacity: 0.45, marginBottom: 10, display: "block" }} />
                 <span>No photos yet — the kit needs at least three.</span>
               </div>
             )}
           </div>
 
           {listing.photos?.length ? (
-            <div className="card card-pad">
+            <div className="card card-pad hover-lift">
               <div className="label" style={{ marginBottom: 8 }}>
                 Photos ({listing.photos.length})
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
                 {listing.photos.slice(0, 12).map((p) => (
-                  <div key={p.key} className="media" style={{ aspectRatio: "1 / 1" }}>
+                  <div key={p.key} className="media media-square hover-lift" style={{ aspectRatio: "1 / 1" }}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={`/api/media/${p.key}`} alt={p.alt || ""} />
                   </div>
@@ -89,10 +94,10 @@ export default async function ListingDetailPage({
         </div>
 
         <div className="stack">
-          <div className="card card-pad">
+          <div className="card card-pad hover-lift">
             <div className="spread" style={{ marginBottom: 10 }}>
               <b className="small">Launch kit</b>
-              <span className={`badge ${kit?.status === "ready" ? "badge-ok" : ""}`}>
+              <span className={`badge ${kit?.status === "ready" ? "badge-ok" : "badge-warn"}`}>
                 {kit?.status || "not generated"}
               </span>
             </div>
@@ -104,7 +109,7 @@ export default async function ListingDetailPage({
                 <Row label="Flyer" value={assets.flyer?.note || "HTML print"} />
                 <Row label="Email" value={kit.email_html ? "ready" : "—"} />
                 <Row label="Status" value={titleCase(kit.status)} />
-                {kit.error ? <div className="notice notice-danger small">{kit.error}</div> : null}
+                {kit.error ? <div className="notice notice-danger small" style={{ marginTop: 10 }}>{kit.error}</div> : null}
               </div>
             ) : (
               <p className="small muted" style={{ margin: 0 }}>
@@ -115,7 +120,7 @@ export default async function ListingDetailPage({
           </div>
 
           {assets.gbp_post ? (
-            <div className="card card-pad">
+            <div className="card card-pad hover-lift">
               <div className="label" style={{ marginBottom: 6 }}>
                 Google Business post
               </div>
@@ -126,7 +131,7 @@ export default async function ListingDetailPage({
           ) : null}
 
           {assets.marketplace ? (
-            <div className="card card-pad">
+            <div className="card card-pad hover-lift">
               <div className="label" style={{ marginBottom: 6 }}>
                 Marketplace copy
               </div>
@@ -137,7 +142,7 @@ export default async function ListingDetailPage({
           ) : null}
 
           {assets.hashtags?.length ? (
-            <div className="card card-pad">
+            <div className="card card-pad hover-lift">
               <div className="label" style={{ marginBottom: 6 }}>
                 Hashtags
               </div>
@@ -158,7 +163,7 @@ export default async function ListingDetailPage({
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="spread small">
+    <div className="spread small" style={{ padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
       <span className="muted">{label}</span>
       <span>{value}</span>
     </div>

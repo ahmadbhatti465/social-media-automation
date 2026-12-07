@@ -104,12 +104,24 @@ export function ApprovalHotkeys({ clientId, items }: ApprovalHotkeysProps) {
   if (!current) return null;
 
   return (
-    <div className="tiny faint" style={{ position: "fixed", right: 12, bottom: 12, background: "rgba(255,255,255,0.9)", border: "1px solid var(--border, #ddd)", borderRadius: 8, padding: "6px 10px" }}>
-      <div>
-        Shortcuts: <span className="mono">J</span> next · <span className="mono">K</span> prev ·{" "}
-        <span className="mono">A</span> approve · <span className="mono">R</span> reject ·{" "}
-        <span className="mono">E</span> edit · <span className="mono">G</span> regenerate
-      </div>
+    <div className="hotkeys" role="note" aria-label="Keyboard shortcuts">
+      <span className="hotkeys-label">Shortcuts</span>
+      <span>
+        <span className="kbd">J</span>
+        <span className="kbd">K</span> move
+      </span>
+      <span>
+        <span className="kbd">A</span> approve
+      </span>
+      <span>
+        <span className="kbd">R</span> reject
+      </span>
+      <span>
+        <span className="kbd">E</span> edit
+      </span>
+      <span>
+        <span className="kbd">G</span> regenerate
+      </span>
     </div>
   );
 }

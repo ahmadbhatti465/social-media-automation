@@ -59,7 +59,10 @@ no provider keys, and has been hardened for production deployment.
 - Approval is blocked unless `compliance_jsonb.passed` is true. Approved items
   publish through Postiz (scheduled when `scheduled_at` is set).
 - Design system and layout in `studio/app/globals.css` + shared components.
-- Passwordless magic-link auth. Dev auto-login works in mock mode or when
+- Email + password auth with scrypt hashes, case-insensitive email matching,
+  rate-limited sign-in/signup, and a one-time email-link fallback. Creating an
+  account provisions a client workspace and its first owner in one transaction.
+  Dev auto-login for the email link works in mock mode or when
   `ALLOW_DEV_LOGIN=true`; production should keep both off.
 
 ### 2026-12-01 — Studio UX hardening

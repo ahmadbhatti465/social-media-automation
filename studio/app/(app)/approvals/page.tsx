@@ -7,6 +7,7 @@ import { listContent, resolveClient } from "@/lib/queries";
 
 import { ApprovalCard } from "../components/approval-card";
 import { ApprovalHotkeys } from "./components/approval-hotkeys";
+import { Shield, Play, ChevronRight } from "../components/icons";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,7 @@ export default async function ApprovalsPage({
             <input type="hidden" name="client_id" value={client.id} />
             <input type="hidden" name="count" value="3" />
             <button className="btn btn-ripple" type="submit">
+              <Play size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
               Draft 3 ideas
             </button>
           </form>
@@ -62,19 +64,20 @@ export default async function ApprovalsPage({
               <input type="hidden" name="ids" value={approvable.map((i) => i.id).join(",")} />
               <button className="btn btn-primary btn-ripple" type="submit">
                 Approve all {approvable.length}
+                <ChevronRight size={14} style={{ verticalAlign: -1, marginLeft: 6 }} />
               </button>
             </form>
           ) : null}
         </div>
       </div>
 
-      <div className="inline animate-in delay-150" style={{ marginBottom: 18 }}>
+      <div className="inline stagger animate-in delay-150" style={{ marginBottom: 20 }}>
         {FILTERS.map((f) => (
           <Link
             key={f.key}
             href={`/approvals?filter=${f.key}`}
-            className={`badge${filter.key === f.key ? " badge-accent" : ""}`}
-            style={{ textDecoration: "none" }}
+            className={`badge ${filter.key === f.key ? " badge-accent" : " badge-outline"}`}
+            style={{ textDecoration: "none", cursor: "pointer" }}
           >
             {f.label}
           </Link>
@@ -83,13 +86,16 @@ export default async function ApprovalsPage({
 
       {items.length === 0 ? (
         <div className="card empty animate-in delay-225">
+          <div style={{ width: 56, height: 56, borderRadius: 16, background: "var(--surface-2)", border: "1px solid var(--border)", display: "grid", placeItems: "center", margin: "0 auto 16px", color: "var(--faint)", fontSize: 26 }}>
+            <Shield size={22} />
+          </div>
           <h3>Nothing here</h3>
           <p>
             Draft a few ideas, or wait for the scheduled content engine to fill the queue.
           </p>
         </div>
       ) : (
-        <div className="grid grid-3">
+        <div className="grid grid-3 stagger">
           {items.map((item) => (
             <ApprovalCard key={item.id} item={item} />
           ))}

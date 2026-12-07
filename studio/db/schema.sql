@@ -31,16 +31,23 @@ CREATE TABLE IF NOT EXISTS clients (
   created_at      timestamptz NOT NULL DEFAULT now()
 );
 
--- ── users + passwordless auth ───────────────────────────────────────────────
+-- ── users + password auth ───────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS users (
-  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  client_id   uuid REFERENCES clients(id) ON DELETE CASCADE,
-  email       text NOT NULL UNIQUE,
-  name        text NOT NULL DEFAULT '',
-  role        text NOT NULL DEFAULT 'client' CHECK (role IN ('owner','client','viewer')),
-  created_at  timestamptz NOT NULL DEFAULT now()
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id      uuid REFERENCES clients(id) ON DELETE CASCADE,
+  email          text NOT NULL UNIQUE,
+  name           text NOT NULL DEFAULT '',
+  role           text NOT NULL DEFAULT 'client' CHECK (role IN ('owner','client','viewer')),
+  password_hash  text,
+  last_login_at  timestamptz,
+  created_at     timestamptz NOT NULL DEFAULT now()
 );
+-- Idempotent upgrade for databases created before password auth.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
 CREATE INDEX IF NOT EXISTS users_client_idx ON users(client_id);
+-- Email addresses are case-insensitive for sign-in and signup.
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_uniq ON users(lower(email));
 
 CREATE TABLE IF NOT EXISTS login_tokens (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),

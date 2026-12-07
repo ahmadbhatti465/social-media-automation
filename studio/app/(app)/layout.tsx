@@ -7,6 +7,7 @@ import { pendingApprovalCount, resolveClient } from "@/lib/queries";
 
 import { Nav, type NavItem } from "./nav";
 import QueryToasts from "../query-toasts";
+import { Sidebar } from "./components/sidebar";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -14,43 +15,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const pending = await pendingApprovalCount(client.id);
 
   const items: NavItem[] = [
-    { href: "/", label: "Overview" },
-    { href: "/approvals", label: "Approvals", count: pending },
-    { href: "/listings", label: "Listings" },
-    { href: "/leads", label: "Leads" },
-    { href: "/calls", label: "Calls" },
-    { href: "/calendar", label: "Calendar" },
-    { href: "/analytics", label: "Analytics" },
-    { href: "/settings", label: "Settings" },
+    { href: "/", label: "Overview", icon: "dashboard" },
+    { href: "/approvals", label: "Approvals", icon: "file-text", count: pending },
+    { href: "/listings", label: "Listings", icon: "file-text" },
+    { href: "/leads", label: "Leads", icon: "users" },
+    { href: "/calls", label: "Calls", icon: "phone" },
+    { href: "/calendar", label: "Calendar", icon: "calendar" },
+    { href: "/analytics", label: "Analytics", icon: "bar-chart" },
+    { href: "/settings", label: "Settings", icon: "settings" },
   ];
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <Link href="/" className="brandmark">
-          Studio
-          <span>
-            {client.name} · {client.brokerage || "Independent"}
-          </span>
-        </Link>
-
-        <Nav items={items} />
-
-        <div className="sidebar-foot">
-          <div className="who">
-            <div className="avatar">{initials(user.name || user.email)}</div>
-            <div>
-              <b>{user.name || user.email}</b>
-              <small>{user.role}</small>
-            </div>
-          </div>
-          <form action={logoutAction}>
-            <button className="btn btn-ghost btn-sm btn-block" type="submit">
-              Sign out
-            </button>
-          </form>
-        </div>
-      </aside>
+      <Sidebar user={user} client={client} pending={pending} items={items} />
 
       <main className="main">
         <div className="content">{children}</div>

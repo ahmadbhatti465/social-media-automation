@@ -10,6 +10,7 @@ import {
 import { requireUser } from "@/lib/auth";
 import { fmtDateTime, relative, titleCase } from "@/lib/format";
 import { getLead, listAppointments, listLeadEvents, resolveClient } from "@/lib/queries";
+import { DollarSign, Phone, MapPin, Mail, ChevronRight, Play, Clock } from "../../components/icons";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,9 @@ export default async function LeadDetailPage({
             ← Leads
           </Link>
           <h1 style={{ marginTop: 6 }}>{lead.contact_name || "Unnamed lead"}</h1>
-          <p>
+          <p style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span className={`badge ${lead.score >= 75 ? "badge-ok" : lead.score >= 50 ? "badge-warn" : "badge-danger"}`}>{lead.score}/100</span>
+            {" · "}
             {titleCase(lead.source)} · {titleCase(lead.status)} · created{" "}
             {relative(lead.created_at)}
             {lead.dnc_at ? " · DO NOT CALL" : ""}
@@ -53,6 +56,7 @@ export default async function LeadDetailPage({
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="id" value={lead.id} />
               <button className="btn btn-primary btn-ripple" type="submit">
+                <Play size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
                 Call now
               </button>
             </form>
@@ -61,6 +65,7 @@ export default async function LeadDetailPage({
             <input type="hidden" name="client_id" value={client.id} />
             <input type="hidden" name="id" value={lead.id} />
             <button className="btn btn-ripple" type="submit">
+              <Clock size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
               Re-score
             </button>
           </form>
@@ -69,13 +74,11 @@ export default async function LeadDetailPage({
 
       <div className="deck reveal">
         <div className="stack">
-          <div className="card card-pad">
+          <div className="card card-pad hover-lift">
             <div className="spread" style={{ marginBottom: 12 }}>
               <b className="small">Score</b>
               <span
-                className={`badge ${
-                  lead.score >= 75 ? "badge-ok" : lead.score >= 50 ? "badge-warn" : "badge-danger"
-                }`}
+                className={`badge ${lead.score >= 75 ? "badge-ok" : lead.score >= 50 ? "badge-warn" : "badge-danger"}`}
               >
                 {lead.score}/100
               </span>
@@ -93,19 +96,23 @@ export default async function LeadDetailPage({
             )}
           </div>
 
-          <div className="card card-pad">
+          <div className="card card-pad hover-lift">
             <div className="label" style={{ marginBottom: 6 }}>
               Contact
             </div>
             <div className="stack small">
-              <div className="spread">
-                <span className="muted">Phone</span>
-                <span className="mono">{lead.phone || "—"}</span>
-              </div>
-              <div className="spread">
-                <span className="muted">Email</span>
-                <span>{lead.email || "—"}</span>
-              </div>
+              {lead.phone ? (
+                <div className="spread">
+                  <span className="muted">Phone</span>
+                  <span className="mono">{lead.phone}</span>
+                </div>
+              ) : null}
+              {lead.email ? (
+                <div className="spread">
+                  <span className="muted">Email</span>
+                  <span>{lead.email}</span>
+                </div>
+              ) : null}
               <div className="spread">
                 <span className="muted">City</span>
                 <span>{lead.city || "—"}</span>
@@ -121,7 +128,7 @@ export default async function LeadDetailPage({
             </div>
           </div>
 
-          <div className="card card-pad">
+          <div className="card card-pad hover-lift">
             <div className="label" style={{ marginBottom: 8 }}>
               Outreach
             </div>
@@ -131,6 +138,7 @@ export default async function LeadDetailPage({
                 <input type="hidden" name="id" value={lead.id} />
                 <input type="hidden" name="channel" value="sms" />
                 <button className="btn btn-ripple btn-block" type="submit" disabled={!lead.phone}>
+                  <Mail size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
                   Send SMS
                 </button>
               </form>
@@ -139,6 +147,7 @@ export default async function LeadDetailPage({
                 <input type="hidden" name="id" value={lead.id} />
                 <input type="hidden" name="channel" value="email" />
                 <button className="btn btn-ripple btn-block" type="submit" disabled={!lead.email}>
+                  <Mail size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
                   Send email
                 </button>
               </form>
@@ -156,7 +165,7 @@ export default async function LeadDetailPage({
 
         <div className="stack">
           {lead.notes ? (
-            <div className="card card-pad">
+            <div className="card card-pad hover-lift">
               <div className="label" style={{ marginBottom: 6 }}>
                 Notes
               </div>
@@ -167,13 +176,13 @@ export default async function LeadDetailPage({
           ) : null}
 
           {mine.length ? (
-            <div className="card card-pad">
+            <div className="card card-pad hover-lift">
               <div className="label" style={{ marginBottom: 10 }}>
                 Appointments
               </div>
               <div className="stack">
                 {mine.map((a) => (
-                  <div key={a.id} className="spread small">
+                  <div key={a.id} className="spread small" style={{ padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
                     <span>{titleCase(a.type)}</span>
                     <span>
                       {fmtDateTime(a.slot_at)} · <b>{a.status}</b>
@@ -184,7 +193,7 @@ export default async function LeadDetailPage({
             </div>
           ) : null}
 
-          <div className="card card-pad">
+          <div className="card card-pad hover-lift">
             <div className="label" style={{ marginBottom: 12 }}>
               Timeline
             </div>

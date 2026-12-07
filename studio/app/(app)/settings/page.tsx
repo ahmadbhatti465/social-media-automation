@@ -1,7 +1,10 @@
+import Link from "next/link";
+
 import { saveSettingsAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
 import { many } from "@/lib/db";
 import { resolveClient } from "@/lib/queries";
+import { Shield, Lock, CreditCard, Globe, ChevronRight } from "../components/icons";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +38,7 @@ export default async function SettingsPage({
       </div>
 
       <div className="grid grid-2" style={{ alignItems: "start" }}>
-        <div className="card card-pad reveal delay-150">
+        <div className="card card-pad hover-lift reveal delay-150">
           <form action={saveSettingsAction}>
             <input type="hidden" name="client_id" value={client.id} />
 
@@ -144,26 +147,34 @@ export default async function SettingsPage({
               <label className="label" htmlFor="monthly_cost_cap_usd">
                 Monthly API cost cap (USD)
               </label>
-              <input
-                id="monthly_cost_cap_usd"
-                name="monthly_cost_cap_usd"
-                type="number"
-                className="input"
-                defaultValue={client.monthly_cost_cap_usd}
-              />
+              <div style={{ position: "relative" }}>
+                <CreditCard size={16} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--faint)" }} />
+                <input
+                  id="monthly_cost_cap_usd"
+                  name="monthly_cost_cap_usd"
+                  type="number"
+                  className="input"
+                  defaultValue={client.monthly_cost_cap_usd}
+                  style={{ paddingLeft: 38 }}
+                />
+              </div>
             </div>
 
             <input type="hidden" name="timezone" value={client.timezone} />
             <button className="btn btn-primary btn-ripple btn-block" type="submit">
+              <Lock size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
               Save settings
             </button>
           </form>
         </div>
 
         <div className="stack reveal delay-225">
-          <div className="card card-pad">
+          <div className="card card-pad hover-lift">
             <div className="spread" style={{ marginBottom: 12 }}>
-              <b className="small">Integration mode</b>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Shield size={16} />
+                <b className="small">Integration mode</b>
+              </div>
               <span className={`badge ${mock ? "badge-warn" : "badge-ok"}`}>
                 {mock ? "mock" : "live"}
               </span>
@@ -173,7 +184,7 @@ export default async function SettingsPage({
               <span className="mono"> MOCK_MODE=false </span>
               and add keys to go live.
             </p>
-            <div className="stack small">
+            <div className="stack small" style={{ marginTop: 12 }}>
               <Status label="LLM" value={Boolean(process.env.OPENAI_API_KEY)} />
               <Status label="Voice (Vapi)" value={Boolean(process.env.VAPI_API_KEY)} />
               <Status label="SMS (Twilio)" value={Boolean(process.env.TWILIO_ACCOUNT_SID)} />
@@ -182,7 +193,7 @@ export default async function SettingsPage({
             </div>
           </div>
 
-          <div className="card card-pad">
+          <div className="card card-pad hover-lift">
             <div className="label" style={{ marginBottom: 10 }}>
               Platforms
             </div>
@@ -190,7 +201,7 @@ export default async function SettingsPage({
               {PLATFORMS.map((p) => {
                 const acct = connected.get(p);
                 return (
-                  <div className="spread" key={p}>
+                  <div className="spread" key={p} style={{ padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
                     <span style={{ textTransform: "capitalize" }}>{p}</span>
                     <span
                       className={`badge ${
@@ -199,6 +210,9 @@ export default async function SettingsPage({
                     >
                       {acct?.status || "not configured"}
                     </span>
+                    <Link href={`/settings?connect=${p}`} className="btn btn-icon btn-ghost" aria-label={`Connect ${p}`}>
+                      <ChevronRight size={12} />
+                    </Link>
                   </div>
                 );
               })}
@@ -210,14 +224,17 @@ export default async function SettingsPage({
             </p>
           </div>
 
-          <div className="card card-pad">
+          <div className="card card-pad hover-lift">
             <div className="label" style={{ marginBottom: 6 }}>
               Compliance
             </div>
-            <p className="small muted" style={{ margin: 0 }}>
-              Fair Housing rules, Equal Housing notice, brokerage and license are
-              enforced on every asset. The gate cannot be turned off from the UI.
-            </p>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+              <Shield size={16} style={{ flex: "0 0 auto", marginTop: 2 }} />
+              <p className="small muted" style={{ margin: 0 }}>
+                Fair Housing rules, Equal Housing notice, brokerage and license are
+                enforced on every asset. The gate cannot be turned off from the UI.
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -227,7 +244,7 @@ export default async function SettingsPage({
 
 function Status({ label, value }: { label: string; value: boolean }) {
   return (
-    <div className="spread">
+    <div className="spread" style={{ padding: "4px 0" }}>
       <span className="muted">{label}</span>
       <span className={`badge ${value ? "badge-ok" : ""}`}>
         {value ? "configured" : "missing key"}

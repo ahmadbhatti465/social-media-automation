@@ -417,6 +417,7 @@ Postgres, then restart workers. Never point two Compose projects at one volume.
 | `password authentication failed for user "app"` | volume initialized before `01-init.sh` | create role manually or use the `n8n` role |
 | Studio health 503 | DB unreachable / env validation failed | `docker compose logs postgres`, check disk; `docker compose logs studio` for env errors |
 | Login link never arrives | Resend key missing / `MOCK_MODE=false` | set `RESEND_API_KEY` or `ALLOW_DEV_LOGIN=true` temporarily |
+| Forgot password | password unknown | on `/login` choose “Email me a one-time link instead”; the link signs you in without the password |
 | Studio 503 on every request | `MOCK_MODE=true` or `ALLOW_DEV_LOGIN=true` in production; missing `STUDIO_API_KEY` / `AUTH_SECRET` / provider keys | Set `MOCK_MODE=false`, `ALLOW_DEV_LOGIN=false`, and configure all required secrets |
 | n8n task runner not running | `N8N_RUNNERS_AUTH_TOKEN` mismatch / `N8N_RUNNERS_MODE` not set | Check token matches on n8n + task runner; restart `n8n-task-runner` |
 | Approve says compliance not passed | flags present | edit copy, save, re-check; never bypass |

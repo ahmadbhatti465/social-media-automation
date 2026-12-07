@@ -1,67 +1,79 @@
-import { loginAction } from "@/lib/actions";
-import { getSessionUser } from "@/lib/auth";
+import Link from "next/link";
 import { redirect } from "next/navigation";
+
+import { loginAction, requestLoginLinkAction } from "@/lib/actions";
+import { getSessionUser } from "@/lib/auth";
+
+import AuthShell from "../auth-shell";
+import { PasswordInput } from "../auth-password";
+import { Icon } from "../(app)/components/icons";
+
+export const dynamic = "force-dynamic";
+
+const ERROR_MESSAGES: Record<string, string> = {
+  email: "Enter your email address.",
+  credentials: "Email or password is incorrect.",
+  rate: "Too many attempts. Wait a few minutes, then try again.",
+  expired: "That link expired or was already used. Request a new one.",
+  delivery: "We could not send that email. Please try again.",
+  unknown: "That email is not on the team.",
+  server: "Something went wrong. Please try again.",
+};
+
+const DEV_MODE = process.env.NODE_ENV !== "production";
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; sent?: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const user = await getSessionUser();
   if (user) redirect("/");
-  const sp = await searchParams;
 
-  const error =
-    sp.error === "unknown"
-      ? "That email is not on the team."
-      : sp.error === "email"
-        ? "Enter an email address."
-        : sp.error === "expired"
-          ? "That link expired. Try again."
-          : "";
+  const sp = await searchParams;
+  const mode = sp.mode === "link" ? "link" : "password";
+  const error = sp.error ? ERROR_MESSAGES[sp.error] || ERROR_MESSAGES.server : "";
+  const emailDefault =
+    sp.email || (DEV_MODE ? process.env.DEV_LOGIN_EMAIL || "owner@example.com" : "");
 
   return (
-    <main
-      className="animate-in delay-75"
-      style={{
-        minHeight: "100vh",
-        display: "grid",
-        placeItems: "center",
-        padding: 24,
-        background:
-          "radial-gradient(1100px 520px at 15% -10%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%), var(--bg)",
-      }}
-    >
-      <div style={{ width: "100%", maxWidth: 420 }}>
-        <div style={{ marginBottom: 26, paddingLeft: 4 }}>
-          <div
-            style={{
-              fontSize: 12,
-              fontWeight: 700,
-              letterSpacing: "0.14em",
-              textTransform: "uppercase",
-              color: "var(--accent)",
-            }}
-          >
-            Real Estate Automation
-          </div>
-          <h1 style={{ margin: "8px 0 4px", fontSize: 30, letterSpacing: "-0.03em" }}>
-            Studio
-          </h1>
-          <p className="muted small" style={{ margin: 0 }}>
-            Approve content, work leads, and see what the system did.
+    <AuthShell footer="Password-protected access · Role-aware workspace · Nothing publishes without you">
+      <div className="card card-pad login-panel animate-in delay-75">
+        <div className="login-intro">
+          <span className="badge badge-accent">Welcome back</span>
+          <h2 className="login-heading">Sign in</h2>
+          <p className="login-copy">
+            {mode === "link"
+              ? "Enter your work email and we’ll send a one-time sign-in link."
+              : "Use the email and password you signed up with."}
           </p>
         </div>
 
-        <div className="card card-pad reveal delay-150">
-          {error ? <div className="notice notice-danger toast">{error}</div> : null}
-          {sp.sent ? (
-            <div className="notice notice-ok toast">
-              Check your inbox — the sign-in link is on its way.
-            </div>
-          ) : null}
+        {error ? (
+          <div className="notice notice-danger login-notice" role="alert">
+            <Icon name="alert-circle" size={16} />
+            <span>{error}</span>
+          </div>
+        ) : null}
+        {sp.created ? (
+          <div className="notice notice-ok login-notice" role="status">
+            <Icon name="check-circle" size={16} />
+            <span>Account created. Sign in with your new password.</span>
+          </div>
+        ) : null}
+        {sp.sent ? (
+          <div className="notice notice-ok login-notice" role="status">
+            <Icon name="check-circle" size={16} />
+            <span>
+              {mode === "link"
+                ? "If that email has an account, the sign-in link is on its way."
+                : "Check your inbox — the sign-in link is on its way."}
+            </span>
+          </div>
+        ) : null}
 
-          <form action={loginAction}>
+        {mode === "link" ? (
+          <form action={requestLoginLinkAction} className="login-form">
             <div className="field">
               <label className="label" htmlFor="email">
                 Work email
@@ -72,25 +84,93 @@ export default async function LoginPage({
                 type="email"
                 className="input"
                 placeholder="agent@example.com"
-                defaultValue={process.env.DEV_LOGIN_EMAIL || "owner@example.com"}
+                defaultValue={emailDefault}
+                autoComplete="email"
                 autoFocus
                 required
               />
             </div>
-            <button className="btn btn-primary btn-ripple btn-block" type="submit">
-              Continue
-            </button>
-          </form>
 
-          <p className="tiny faint" style={{ margin: "14px 0 0", textAlign: "center" }}>
-            In mock mode you are signed in immediately — no email is sent.
-          </p>
+            <button className="btn btn-primary btn-ripple btn-block btn-lg" type="submit">
+              Email me a sign-in link
+              <Icon name="mail" size={16} />
+            </button>
+
+            <p className="login-alt">
+              <Link href="/login">Use a password instead</Link>
+            </p>
+          </form>
+        ) : (
+          <form action={loginAction} className="login-form">
+            <div className="field">
+              <label className="label" htmlFor="email">
+                Work email
+              </label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                className="input"
+                placeholder="agent@example.com"
+                defaultValue={emailDefault}
+                autoComplete="email"
+                autoFocus
+                required
+              />
+            </div>
+
+            <div className="field">
+              <div className="label-row">
+                <label className="label" htmlFor="password">
+                  Password
+                </label>
+                <Link className="login-inline-link" href="/login?mode=link">
+                  Forgot password?
+                </Link>
+              </div>
+              <PasswordInput
+                id="password"
+                name="password"
+                placeholder="Your password"
+                autoComplete="current-password"
+                required
+              />
+            </div>
+
+            <button className="btn btn-primary btn-ripple btn-block btn-lg" type="submit">
+              Sign in
+              <Icon name="arrow-right" size={16} />
+            </button>
+
+            <p className="login-alt">
+              <Link href="/login?mode=link">Email me a one-time link instead</Link>
+            </p>
+          </form>
+        )}
+
+        <div className="login-divider" aria-hidden="true">
+          <span>New to Studio?</span>
         </div>
 
-        <p className="tiny faint" style={{ textAlign: "center", marginTop: 18 }}>
-          Demo accounts: owner@example.com · agent@example.com
-        </p>
+        <Link className="btn btn-outline btn-block" href="/signup">
+          Create an account
+        </Link>
+
+        {DEV_MODE ? (
+          <>
+            <p className="tiny faint login-dev-note">
+              In mock mode the one-time link signs you in immediately — no email is
+              sent.
+            </p>
+            <div className="login-demo">
+              <span className="label">Demo accounts</span>
+              <code>owner@example.com</code>
+              <code>agent@example.com</code>
+              <span className="tiny faint">Password: demo1234</span>
+            </div>
+          </>
+        ) : null}
       </div>
-    </main>
+    </AuthShell>
   );
 }
