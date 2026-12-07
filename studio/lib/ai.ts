@@ -69,7 +69,8 @@ Return {"ideas":[...]}`,
     const ideas = (data.ideas || []).slice(0, count);
     return ideas.length ? ideas : mock.ideas(c, count);
   } catch (err) {
-    console.error("generateIdeas failed, using mock:", err);
+    console.error("generateIdeas failed:", err);
+    if (process.env.NODE_ENV === "production") throw err;
     return mock.ideas(c, count);
   }
 }
@@ -106,7 +107,8 @@ Hashtags must be real, niche-relevant, and start with #.`,
     if (!data.caption) throw new Error("empty copy");
     return data;
   } catch (err) {
-    console.error("writeCopy failed, using mock:", err);
+    console.error("writeCopy failed:", err);
+    if (process.env.NODE_ENV === "production") throw err;
     return mock.copy(c, idea);
   }
 }
@@ -159,7 +161,8 @@ Score intent, timeline, consent and data completeness. Never score above 95 with
       reasons: Array.isArray(data.reasons) ? data.reasons.slice(0, 5) : [],
     };
   } catch (err) {
-    console.error("scoreLead failed, using mock:", err);
+    console.error("scoreLead failed:", err);
+    if (process.env.NODE_ENV === "production") throw err;
     return mock.scoreLead(lead);
   }
 }
@@ -175,7 +178,8 @@ export async function summarizeCall(
       0.2,
     );
   } catch (err) {
-    console.error("summarizeCall failed, using mock:", err);
+    console.error("summarizeCall failed:", err);
+    if (process.env.NODE_ENV === "production") throw err;
     return mock.summarize(transcript);
   }
 }
@@ -192,7 +196,8 @@ export async function writeOutreach(
       `${brandContext(c)}\n\nLead: ${lead.contact_name} — ${lead.city}\nNotes: ${lead.notes}\nChannel: ${channel}\nReturn {"subject":"email only, else empty","body":"under 120 words"}`,
     );
   } catch (err) {
-    console.error("writeOutreach failed, using mock:", err);
+    console.error("writeOutreach failed:", err);
+    if (process.env.NODE_ENV === "production") throw err;
     return mock.outreach(lead, channel);
   }
 }
@@ -210,7 +215,8 @@ export async function writeListingCopy(
       0.6,
     );
   } catch (err) {
-    console.error("writeListingCopy failed, using mock:", err);
+    console.error("writeListingCopy failed:", err);
+    if (process.env.NODE_ENV === "production") throw err;
     return mock.listingCopy(p.address, p.price, p.beds, p.baths, p.sqft);
   }
 }
