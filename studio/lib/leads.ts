@@ -1,5 +1,5 @@
 import * as ai from "./ai";
-import { recordCost } from "./costs";
+import { recordCost, underCostCap } from "./costs";
 import { many, one, sql } from "./db";
 import { sendEmail } from "./email";
 import { getLead } from "./queries";
@@ -95,6 +95,11 @@ export async function outreach(
 ): Promise<{ channel: string; mode: string; body: string }> {
   if (lead.dnc_at) throw new Error("lead is on do-not-call");
 
+  const capOk = await underCostCap(client.id, client.monthly_cost_cap_usd);
+  if (!capOk) {
+    throw new Error("monthly cost cap reached — outreach blocked");
+  }
+
   const copy = await ai.writeOutreach(client, lead, channel);
 
   if (channel === "sms") {
@@ -162,6 +167,12 @@ export async function startCall(
   lead: Lead,
 ): Promise<{ callId: string; providerCallId: string; mode: string }> {
   if (lead.dnc_at) throw new Error("lead is on do-not-call");
+
+  const capOk = await underCostCap(client.id, client.monthly_cost_cap_usd);
+  if (!capOk) {
+    throw new Error("monthly cost cap reached — call blocked");
+  }
+
   const result = await vapiStartCall(lead, client);
   const call = await one<{ id: string }>(
     `INSERT INTO calls (lead_id, provider_call_id, direction, outcome)

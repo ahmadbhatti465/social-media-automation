@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 
 import * as ai from "./ai";
 import { checkCompliance, ensureDisclosures } from "./compliance";
-import { recordCost } from "./costs";
+import { recordCost, underCostCap } from "./costs";
 import { many, one, sql } from "./db";
 import { createPost, POSTIZ_MOCK, type PostizTarget } from "./postiz";
 import { getContent } from "./queries";
@@ -69,6 +69,11 @@ export async function ideate(
 export async function produce(client: Client, id: string): Promise<ContentItem> {
   const item = await getContent(id, client.id);
   if (!item) throw new Error("content not found");
+
+  const capOk = await underCostCap(client.id, client.monthly_cost_cap_usd);
+  if (!capOk) {
+    throw new Error("monthly cost cap reached — production blocked");
+  }
 
   const copy = await ai.writeCopy(client, {
     hook: item.hook,
@@ -201,6 +206,11 @@ export async function publishItem(
     throw new Error(
       "No connected social accounts for this post. Connect them in Settings first.",
     );
+  }
+
+  const capOk = await underCostCap(client.id, client.monthly_cost_cap_usd);
+  if (!capOk) {
+    throw new Error("monthly cost cap reached — publishing blocked");
   }
 
   const when = item.scheduled_at ? new Date(item.scheduled_at) : new Date();
