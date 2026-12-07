@@ -264,6 +264,7 @@ export async function signIn(
     await sql(`UPDATE users SET password_hash = $2 WHERE id = $1`, [row.id, next]);
   }
   await sql(`UPDATE users SET last_login_at = now() WHERE id = $1`, [row.id]);
+  await purgeExpiredLoginTokens();
 
   return {
     ok: true,
@@ -304,6 +305,14 @@ export async function consumeLoginToken(token: string): Promise<string | null> {
     [token],
   );
   return row?.user_id ?? null;
+}
+
+/** Delete expired and already-used login tokens to keep the table small. */
+export async function purgeExpiredLoginTokens(): Promise<void> {
+  await sql(
+    `DELETE FROM login_tokens
+      WHERE used_at IS NOT NULL OR expires_at <= now()`,
+  );
 }
 
 /** Owner sees everything; client users are scoped to their client_id. */
