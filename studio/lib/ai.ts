@@ -231,7 +231,16 @@ export async function reviewCompliance(
       flags: data.flags || [],
     };
   } catch (err) {
-    console.error("reviewCompliance failed, skipping LLM review:", err);
-    return { passed: true, flags: [] };
+    console.error("reviewCompliance failed, failing closed:", err);
+    return {
+      passed: false,
+      flags: [
+        {
+          term: "compliance review unavailable",
+          reason: "LLM Fair Housing review errored and cannot be trusted.",
+          suggestion: "Retry the compliance check or perform a manual review before approving.",
+        },
+      ],
+    };
   }
 }
