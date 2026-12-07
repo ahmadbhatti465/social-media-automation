@@ -337,9 +337,9 @@ export async function signupAction(fd: FormData): Promise<void> {
   const confirm = String(fd.get("confirm") ?? "");
 
   const ip = await clientIp();
-  const perIp = rateLimit(`signup:ip:${ip}`, 10, 60 * 60 * 1000);
+  const perIp = await rateLimit(`signup:ip:${ip}`, 10, 60 * 60 * 1000);
   const perEmail = email
-    ? rateLimit(`signup:email:${email}`, 5, 60 * 60 * 1000)
+    ? await rateLimit(`signup:email:${email}`, 5, 60 * 60 * 1000)
     : { ok: true };
   if (!perIp.ok || !perEmail.ok) {
     authRedirect("/signup", {
@@ -372,7 +372,7 @@ export async function signupAction(fd: FormData): Promise<void> {
 
   // Deliberately require a fresh sign-in: it confirms the password the user
   // just chose and keeps the account-creation and login paths independent.
-  resetRateLimit(`signup:email:${email}`);
+  await resetRateLimit(`signup:email:${email}`);
   authRedirect("/login", { created: "1", email });
 }
 
@@ -383,8 +383,8 @@ export async function loginAction(fd: FormData): Promise<void> {
   if (!email) authRedirect("/login", { error: "email" });
 
   const ip = await clientIp();
-  const perIdentity = rateLimit(`login:id:${ip}:${email}`, 6, 15 * 60 * 1000);
-  const perIp = rateLimit(`login:ip:${ip}`, 30, 15 * 60 * 1000);
+  const perIdentity = await rateLimit(`login:id:${ip}:${email}`, 6, 15 * 60 * 1000);
+  const perIp = await rateLimit(`login:ip:${ip}`, 30, 15 * 60 * 1000);
   if (!perIdentity.ok || !perIp.ok) {
     authRedirect("/login", { error: "rate", email });
   }
@@ -394,7 +394,7 @@ export async function loginAction(fd: FormData): Promise<void> {
     authRedirect("/login", { error: result.code, email });
   }
 
-  resetRateLimit(`login:id:${ip}:${email}`);
+  await resetRateLimit(`login:id:${ip}:${email}`);
   await setSessionCookie(result.user.id);
   redirect("/");
 }
@@ -408,8 +408,8 @@ export async function requestLoginLinkAction(fd: FormData): Promise<void> {
   if (!email) authRedirect("/login", { mode: "link", error: "email" });
 
   const ip = await clientIp();
-  const perIp = rateLimit(`link:ip:${ip}`, 10, 15 * 60 * 1000);
-  const perEmail = rateLimit(`link:email:${email}`, 5, 15 * 60 * 1000);
+  const perIp = await rateLimit(`link:ip:${ip}`, 10, 15 * 60 * 1000);
+  const perEmail = await rateLimit(`link:email:${email}`, 5, 15 * 60 * 1000);
   if (!perIp.ok || !perEmail.ok) {
     authRedirect("/login", { mode: "link", error: "rate", email });
   }

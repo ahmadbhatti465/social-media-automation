@@ -169,12 +169,15 @@ services:
       CALCOM_API_KEY: ${CALCOM_API_KEY:-}
       CALCOM_EVENT_TYPE_ID: ${CALCOM_EVENT_TYPE_ID:-}
       CALCOM_BOOKING_URL: ${CALCOM_BOOKING_URL:-}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
       - media:/app/media
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test:
