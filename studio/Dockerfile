@@ -22,3 +22,10 @@ COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/prompts ./prompts
 EXPOSE 3000
 CMD ["node", "server.js"]
+
+# Background agent worker (BullMQ). Runs TypeScript directly; shares the builder's node_modules.
+FROM node:22-bookworm-slim AS worker
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app ./
+CMD ["npx", "tsx", "worker/index.ts"]

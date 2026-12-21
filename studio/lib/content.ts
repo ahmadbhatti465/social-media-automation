@@ -243,7 +243,9 @@ export async function approve(
 ): Promise<{ postizId: string; targets: number; mode: string }> {
   const item = await getContent(id, client.id);
   if (!item) throw new Error("content not found");
-  if (item.status === "published") return { postizId: item.postiz_post_id, targets: 0, mode: "already" };
+  // Already scheduled/published: a repeat approve (double click, n8n retry) must not post twice.
+  if (item.status === "published" || item.status === "scheduled")
+    return { postizId: item.postiz_post_id, targets: 0, mode: "already" };
 
   const compliance = item.compliance_jsonb;
   if (!compliance?.passed) {

@@ -171,3 +171,33 @@ Also added:
 - **Supervised pilot:** ~50 calls recorded and reviewed before widening AI call
   automation.
 - Docker smoke tests require a running daemon.
+
+## Competitor intelligence + hardening (2026-12-21)
+
+- New: daily competitor sync → rank → analyse → draft (`studio/lib/competitors*.ts`,
+  `/competitors` page, `/api/v1/competitors/*`, n8n workflow `15-competitor-daily`).
+  Sources: YouTube Data API, Instagram `business_discovery`, bring-your-own Apify
+  actor, manual import. Drafts enter the normal compliance + approval path.
+- Safety: per-client advisory lock, cost-cap check, LLM output coercion, competitor
+  text treated as untrusted data in prompts, 90-day post retention, mock rows purged
+  when `MOCK_MODE` is off.
+- Fixed: media upload trusted client MIME and filename extension (stored XSS via
+  `.svg`) — now magic-byte checked, extension from verified type; media route sends
+  `nosniff` + sandbox CSP; `/api/v1/health` no longer leaks DB errors or counts to
+  unauthenticated callers; S3 `minioadmin` fallback now fails closed in production.
+- Not yet verified: new tables against a live Postgres, and live YouTube/Instagram/
+  Apify responses (Docker was not running).
+
+## 2026-12-22 — Goal-driven social GaaS module (branch `feat/goal-gaas`)
+
+Added alongside the real-estate pipeline (nothing existing was removed):
+- **Schema:** `campaign_goals` (10-state machine), `campaign_goal_transitions`, `agent_steps` (audit + SSE source), `campaign_posts`, `post_metrics`, `brand_memory`, `social_connections` (encrypted), `workspace_settings` (autopilot), token/goal columns on `cost_ledger`. RLS on all new tenant tables via `app.client_id` (`lib/tenant.ts` `withTenant`).
+- **Agents** (`lib/agents/`): strategist, creator (`draft_platform_post`), critic (deterministic rules + LLM review, fails closed), publisher; typed tool registry with risk-tier gate (`risk.ts`). Claude via `lib/llm.ts`; OpenAI stays for images.
+- **Workers** (`worker/index.ts`, BullMQ on Redis): orchestrator advances one state per job; publisher claims posts atomically (idempotency key + `SKIP LOCKED`), exponential backoff on retries. New `worker` compose service.
+- **UI/API:** `/command-center` (launcher, autopilot, goal list), `/command-center/[id]` (live SSE stream, approval queue, ROI ledger), `GET /api/goals/[id]/events` (SSE, `Last-Event-ID` resume).
+- **Fix:** `content.approve` no longer re-publishes an already `scheduled` item (double-click double-post).
+- **Tests:** unit (`goal-gaas.test.ts`) + DB integration (`GOAL_IT=1`, run as the non-superuser `app` role so RLS is real).
+
+Deviations from the plan: embeddings are `real[]` (stock `postgres:17-alpine` has no pgvector); SSE tails `agent_steps` by `seq` instead of Redis pub/sub.
+
+Not built yet: OAuth connect flow + native platform adapters (publishing still goes through Postiz; `social_connections` + `lib/crypto.ts` are ready), live metrics ingestion (`fetch_post_metrics` only works in mock mode), `reply_to_comment`, per-platform rate-limit token bucket, RAG retrieval over `brand_memory` (context is the 15 most recent entries, no embeddings computed yet).

@@ -130,7 +130,7 @@ services:
       context: ./studio
       dockerfile: Dockerfile
     restart: unless-stopped
-    environment:
+    environment: &studio-env
       NODE_ENV: production
       DATABASE_URL: postgres://app:${APP_DB_PASSWORD:-app_local_dev}@postgres:5432/${POSTGRES_DB:-n8n}?schema=app
       APP_URL: ${APP_URL:-http://localhost:3000}
@@ -170,6 +170,8 @@ services:
       CALCOM_EVENT_TYPE_ID: ${CALCOM_EVENT_TYPE_ID:-}
       CALCOM_BOOKING_URL: ${CALCOM_BOOKING_URL:-}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      TOKEN_ENC_KEY: ${TOKEN_ENC_KEY:-}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -189,6 +191,22 @@ services:
       timeout: 5s
       retries: 20
       start_period: 30s
+
+  # Background agent worker (BullMQ): runs goal orchestration + publishing off the request path.
+  worker:
+    build:
+      context: ./studio
+      dockerfile: Dockerfile
+      target: worker
+    restart: unless-stopped
+    environment: *studio-env
+    volumes:
+      - media:/app/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
   # Reverse proxy — enable with: docker compose --profile proxy up -d
   caddy:

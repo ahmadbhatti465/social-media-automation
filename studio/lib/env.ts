@@ -30,6 +30,7 @@ const REQUIRED_PRODUCTION_VARS = [
   "AUTH_SECRET",
   "STUDIO_API_KEY",
   "APP_URL",
+  "TOKEN_ENC_KEY",
 ] as const;
 
 const PROVIDER_VARS = [

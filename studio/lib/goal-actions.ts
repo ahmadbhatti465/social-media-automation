@@ -1,0 +1,88 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireUser } from "./auth";
+import { resolveClient } from "./queries";
+import { withTenant } from "./tenant";
+import { enqueueAdvance } from "./goals/queue";
+import { approvePost, editPost, regeneratePost, rejectPost, type ReviewResult } from "./goals/review";
+import { underCostCap } from "./costs";
+
+const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
+const PLATFORMS = ["linkedin", "x", "instagram", "meta"];
+
+async function scope() {
+  const user = await requireUser();
+  const client = await resolveClient(user);
+  return { user, client };
+}
+const bounce = (path: string, err: unknown): never => redirect(`${path}?error=${encodeURIComponent(String((err as Error)?.message ?? err).slice(0, 200))}`);
+
+export async function createGoalAction(fd: FormData): Promise<void> {
+  const { client } = await scope();
+  let id = "";
+  try {
+    const objective = str(fd, "objective");
+    if (objective.length < 8) throw new Error("Describe the objective in a sentence or more.");
+    const platforms = fd.getAll("platforms").map(String).filter((p) => PLATFORMS.includes(p));
+    if (!platforms.length) throw new Error("Pick at least one platform.");
+    const days = Math.min(60, Math.max(1, Number(fd.get("days")) || 7));
+    if (!(await underCostCap(client.id, client.monthly_cost_cap_usd))) throw new Error("Monthly cost cap reached.");
+    const banned = str(fd, "banned").split(",").map((s) => s.trim()).filter(Boolean);
+    id = await withTenant(client.id, async (db) => {
+      const { rows } = await db.query<{ autopilot_mode: boolean }>(`SELECT autopilot_mode FROM workspace_settings WHERE client_id=$1`, [client.id]);
+      const r = await db.query<{ id: string }>(
+        `INSERT INTO campaign_goals (client_id, objective, audience, platforms, ends_at, voice_json, kpi_targets, autopilot, cost_cap_usd)
+         VALUES ($1,$2,$3,$4, now() + ($5 || ' days')::interval, $6, $7, $8, $9) RETURNING id`,
+        [client.id, objective, str(fd, "audience"), platforms, String(days),
+          JSON.stringify({ tone: str(fd, "tone"), banned }), JSON.stringify({ target: str(fd, "kpi") }),
+          !!rows[0]?.autopilot_mode, Math.min(500, Math.max(1, Number(fd.get("budget")) || 25))]);
+      return r.rows[0].id;
+    });
+    await enqueueAdvance(client.id, id, { tag: "start" });
+  } catch (e) { bounce("/command-center", e); }
+  redirect(`/command-center/${id}`);
+}
+
+async function after(res: ReviewResult, clientId: string, goalId: string) {
+  if (res.advance) await enqueueAdvance(clientId, goalId, { tag: `${res.goalStatus}-${Date.now()}` });
+}
+
+async function postGoal(clientId: string, postId: string): Promise<string> {
+  return withTenant(clientId, async (db) => {
+    const { rows } = await db.query<{ goal_id: string }>(`SELECT goal_id FROM campaign_posts WHERE id=$1 AND client_id=$2`, [postId, clientId]);
+    if (!rows[0]) throw new Error("post not found");
+    return rows[0].goal_id;
+  });
+}
+
+export async function reviewPostAction(fd: FormData): Promise<void> {
+  const { user, client } = await scope();
+  const postId = str(fd, "post_id");
+  const op = str(fd, "op");
+  let goalId = "";
+  try {
+    goalId = await postGoal(client.id, postId);
+    if (op === "approve") await after(await approvePost(client.id, user.id, postId), client.id, goalId);
+    else if (op === "reject") await after(await rejectPost(client.id, postId), client.id, goalId);
+    else if (op === "regenerate") await after(await regeneratePost(client.id, postId), client.id, goalId);
+    else if (op === "edit") {
+      const r = await editPost(client.id, postId, str(fd, "body"));
+      if (!r.passed) throw new Error(`Saved, but it fails checks: ${r.issues.join("; ")}`);
+    } else throw new Error("unknown action");
+  } catch (e) { bounce(goalId ? `/command-center/${goalId}` : "/command-center", e); }
+  revalidatePath(`/command-center/${goalId}`);
+  redirect(`/command-center/${goalId}`);
+}
+
+export async function saveAutopilotAction(fd: FormData): Promise<void> {
+  const { user, client } = await scope();
+  if (user.role !== "owner") bounce("/command-center", "Only owners can change autopilot.");
+  await withTenant(client.id, (db) => db.query(
+    `INSERT INTO workspace_settings (client_id, autopilot_mode, medium_auto) VALUES ($1,$2,$3)
+     ON CONFLICT (client_id) DO UPDATE SET autopilot_mode=$2, medium_auto=$3, updated_at=now()`,
+    [client.id, fd.get("autopilot") === "on", fd.get("medium_auto") === "on"]));
+  revalidatePath("/command-center");
+  redirect("/command-center");
+}

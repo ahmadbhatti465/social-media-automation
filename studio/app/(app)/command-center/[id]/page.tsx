@@ -1,0 +1,94 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { reviewPostAction } from "@/lib/goal-actions";
+import { requireUser } from "@/lib/auth";
+import { resolveClient } from "@/lib/queries";
+import { getGoal, goalCostUsd, goalPosts } from "@/lib/goals/queries";
+import { fmtTime, titleCase } from "@/lib/format";
+import { statusBadge } from "../status-badge";
+import { AgentStream } from "./stream";
+
+export const dynamic = "force-dynamic";
+
+export default async function GoalPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const user = await requireUser();
+  const client = await resolveClient(user);
+  const goal = await getGoal(client.id, id);
+  if (!goal) notFound();
+  const [posts, cost] = await Promise.all([goalPosts(client.id, id), goalCostUsd(client.id, id)]);
+  const published = posts.filter((p) => p.publish_status === "published");
+  const sum = (k: string) => published.reduce((a, p) => a + Number(p[k] ?? 0), 0);
+  const eng = sum("impressions") ? ((sum("engagements") / sum("impressions")) * 100).toFixed(1) : "0.0";
+  const recs = (goal.recommendations ?? []) as { title: string; detail: string }[];
+
+  return (
+    <>
+      <div className="page-head animate-in delay-75">
+        <div>
+          <p className="tiny"><Link href="/command-center">← All goals</Link></p>
+          <h1>{goal.objective}</h1>
+          <p>{statusBadge(goal.status)} {goal.platforms.map(titleCase).join(", ")} · AI cost ${cost.toFixed(2)} of ${Number(goal.cost_cap_usd).toFixed(0)} cap</p>
+          {goal.status === "FAILED" ? <p className="tiny" style={{ color: "var(--danger, #c0392b)" }}>{goal.failure_reason}</p> : null}
+        </div>
+      </div>
+
+      <AgentStream goalId={id} initialStatus={goal.status} />
+
+      <section className="card" style={{ marginTop: 22 }}>
+        <div className="card-head"><h3>Content queue</h3></div>
+        <div className="card-pad stack">
+          {posts.length === 0 ? <p className="tiny faint">Drafts appear here as the agents write them.</p> : posts.map((p) => {
+            const issues: string[] = p.critic_json?.issues ?? [];
+            const reviewable = p.approval_status === "pending" && goal.status === "AWAITING_APPROVAL";
+            return (
+              <article key={p.id} className="card card-pad stack">
+                <div className="row" style={{ justifyContent: "space-between" }}>
+                  <strong>{titleCase(p.platform)} · {p.scheduled_at ? fmtTime(new Date(p.scheduled_at)) : "unscheduled"}</strong>
+                  <span>
+                    <span className="badge badge-warn">HIGH risk</span>{" "}
+                    <span className={`badge ${p.approval_status === "approved" ? "badge-ok" : p.approval_status === "rejected" ? "badge-danger" : "badge-outline"}`}>{p.approval_status}</span>{" "}
+                    {p.publish_status !== "none" ? <span className="badge badge-accent">{p.publish_status}</span> : null}
+                  </span>
+                </div>
+                {p.media_url ? <img src={p.media_url} alt="" style={{ maxWidth: 220, borderRadius: 10 }} /> : null}
+                <p className="tiny"><em>Why the agent wrote this:</em> {p.rationale}</p>
+                {issues.length ? <p className="tiny" style={{ color: "var(--danger, #c0392b)" }}>Failed brand check: {issues.join("; ")}</p> : null}
+                {reviewable ? (
+                  <form action={reviewPostAction} className="stack">
+                    <input type="hidden" name="post_id" value={p.id} />
+                    <textarea className="input" name="body" rows={5} defaultValue={p.body} aria-label="Post copy" />
+                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      <button className="btn btn-primary" name="op" value="approve" disabled={!p.critic_json?.passed}>Approve</button>
+                      <button className="btn" name="op" value="edit">Save edit</button>
+                      <button className="btn" name="op" value="regenerate">Regenerate</button>
+                      <button className="btn btn-ghost" name="op" value="reject">Reject</button>
+                    </div>
+                  </form>
+                ) : <p style={{ whiteSpace: "pre-wrap" }}>{p.body}</p>}
+                {p.last_error ? <p className="tiny" style={{ color: "var(--danger, #c0392b)" }}>{p.last_error}</p> : null}
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="card" style={{ marginTop: 22 }}>
+        <div className="card-head"><h3>Outcome &amp; ROI</h3></div>
+        <div className="card-pad stack">
+          {goal.kpi_targets?.target ? <p className="tiny">Target: {goal.kpi_targets.target}</p> : null}
+          <table className="table">
+            <thead><tr><th>Impressions</th><th>Reach</th><th>Clicks</th><th>Engagement rate</th><th>Leads</th><th>AI cost</th><th>Cost / lead</th></tr></thead>
+            <tbody><tr>
+              <td>{sum("impressions")}</td><td>{sum("reach")}</td><td>{sum("clicks")}</td><td>{eng}%</td><td>{sum("leads")}</td>
+              <td>${cost.toFixed(2)}</td><td>{sum("leads") ? `$${(cost / sum("leads")).toFixed(2)}` : "—"}</td>
+            </tr></tbody>
+          </table>
+          {published.length === 0 ? <p className="tiny faint">Metrics appear after posts are published and monitored.</p> : null}
+          {recs.length ? recs.map((r, i) => <div key={i}><strong>{r.title}</strong><p className="tiny">{r.detail}</p></div>) : null}
+        </div>
+      </section>
+    </>
+  );
+}

@@ -59,6 +59,7 @@ export function CommandPalette({ items }: { items: NavItem[] }) {
         run: go(i.href),
       })),
       { id: "new-listing", group: "Actions", label: "New listing", icon: "plus", run: go("/listings/new") },
+      { id: "new-goal", group: "Actions", label: "Launch a campaign goal", icon: "zap", run: go("/command-center") },
       { id: "pending", group: "Actions", label: "Review pending approvals", icon: "check-circle", run: go("/approvals") },
       { id: "t-system", group: "Theme", label: "Use system theme", icon: "monitor", run: () => setTheme("system") },
       { id: "t-light", group: "Theme", label: "Use light theme", icon: "sun", run: () => setTheme("light") },

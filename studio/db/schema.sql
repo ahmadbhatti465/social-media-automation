@@ -309,3 +309,200 @@ CREATE TABLE IF NOT EXISTS cost_ledger (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS cost_ledger_client_idx ON cost_ledger(client_id, created_at DESC);
+
+-- ── competitor intelligence ─────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS competitors (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id      uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  name           text NOT NULL,
+  platform       text NOT NULL CHECK (platform IN ('instagram','youtube','tiktok','facebook','linkedin','x')),
+  handle         text NOT NULL,
+  followers      int NOT NULL DEFAULT 0,
+  active         boolean NOT NULL DEFAULT true,
+  last_synced_at timestamptz,
+  last_error     text NOT NULL DEFAULT '',
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (client_id, platform, handle)
+);
+
+CREATE TABLE IF NOT EXISTS competitor_posts (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  competitor_id  uuid NOT NULL REFERENCES competitors(id) ON DELETE CASCADE,
+  client_id      uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  external_id    text NOT NULL,
+  url            text NOT NULL DEFAULT '',
+  format         text NOT NULL DEFAULT 'post',
+  caption        text NOT NULL DEFAULT '',
+  posted_at      timestamptz,
+  likes          int NOT NULL DEFAULT 0,
+  comments       int NOT NULL DEFAULT 0,
+  shares         int NOT NULL DEFAULT 0,
+  views          int NOT NULL DEFAULT 0,
+  first_seen_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (competitor_id, external_id)
+);
+CREATE INDEX IF NOT EXISTS competitor_posts_client_idx ON competitor_posts(client_id, posted_at DESC);
+
+CREATE TABLE IF NOT EXISTS competitor_reports (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id    uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  report_date  date NOT NULL,
+  ranking      jsonb NOT NULL DEFAULT '[]'::jsonb,
+  analysis     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (client_id, report_date)
+);
+
+-- ── goal-driven social GaaS ─────────────────────────────────────────────────
+ALTER TABLE cost_ledger ADD COLUMN IF NOT EXISTS goal_id   uuid;
+ALTER TABLE cost_ledger ADD COLUMN IF NOT EXISTS step_id   uuid;
+ALTER TABLE cost_ledger ADD COLUMN IF NOT EXISTS tokens_in  int;
+ALTER TABLE cost_ledger ADD COLUMN IF NOT EXISTS tokens_out int;
+
+CREATE TABLE IF NOT EXISTS workspace_settings (
+  client_id          uuid PRIMARY KEY REFERENCES clients(id) ON DELETE CASCADE,
+  autopilot_mode     boolean NOT NULL DEFAULT false,
+  medium_auto        boolean NOT NULL DEFAULT false,   -- auto-execute MEDIUM tier actions
+  auto_reply_enabled boolean NOT NULL DEFAULT false,
+  boost_budget_cap   numeric(10,2) NOT NULL DEFAULT 0,
+  updated_at         timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS campaign_goals (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id      uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  objective      text NOT NULL,
+  audience       text NOT NULL DEFAULT '',
+  platforms      text[] NOT NULL DEFAULT '{}',
+  starts_at      timestamptz NOT NULL DEFAULT now(),
+  ends_at        timestamptz,
+  voice_json     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  kpi_targets    jsonb NOT NULL DEFAULT '{}'::jsonb,
+  blueprint      jsonb NOT NULL DEFAULT '{}'::jsonb,
+  research       jsonb NOT NULL DEFAULT '{}'::jsonb,
+  autopilot      boolean NOT NULL DEFAULT false,       -- snapshot at creation
+  cost_cap_usd   numeric(10,2) NOT NULL DEFAULT 25,
+  status         text NOT NULL DEFAULT 'QUEUED' CHECK (status IN
+    ('QUEUED','RESEARCHING','PLANNING_CONTENT','GENERATING_ASSETS','AWAITING_APPROVAL',
+     'SCHEDULED','PUBLISHING','MONITORING','COMPLETED','FAILED')),
+  failure_reason text NOT NULL DEFAULT '',
+  recommendations jsonb NOT NULL DEFAULT '[]'::jsonb,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS campaign_goals_client_idx ON campaign_goals(client_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS campaign_goal_transitions (
+  id         bigserial PRIMARY KEY,
+  goal_id    uuid NOT NULL REFERENCES campaign_goals(id) ON DELETE CASCADE,
+  client_id  uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  from_status text NOT NULL,
+  to_status   text NOT NULL,
+  reason      text NOT NULL DEFAULT '',
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS goal_transitions_idx ON campaign_goal_transitions(goal_id, id);
+
+CREATE TABLE IF NOT EXISTS agent_steps (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  seq         bigserial,                               -- SSE Last-Event-ID cursor
+  goal_id     uuid NOT NULL REFERENCES campaign_goals(id) ON DELETE CASCADE,
+  client_id   uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  role        text NOT NULL CHECK (role IN ('strategist','creator','critic','publisher','analyst','system')),
+  tool        text NOT NULL DEFAULT '',
+  risk_tier   text NOT NULL DEFAULT 'LOW' CHECK (risk_tier IN ('LOW','MEDIUM','HIGH')),
+  message     text NOT NULL DEFAULT '',
+  input_json  jsonb NOT NULL DEFAULT '{}'::jsonb,
+  output_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status      text NOT NULL DEFAULT 'ok' CHECK (status IN ('ok','error','blocked')),
+  tokens_in   int,
+  tokens_out  int,
+  latency_ms  int NOT NULL DEFAULT 0,
+  cost_usd    numeric(10,4) NOT NULL DEFAULT 0,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS agent_steps_goal_idx ON agent_steps(goal_id, seq);
+CREATE INDEX IF NOT EXISTS agent_steps_client_idx ON agent_steps(client_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS campaign_posts (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  goal_id         uuid NOT NULL REFERENCES campaign_goals(id) ON DELETE CASCADE,
+  client_id       uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  platform        text NOT NULL,
+  hook            text NOT NULL DEFAULT '',
+  body            text NOT NULL DEFAULT '',
+  media_prompt    text NOT NULL DEFAULT '',
+  media_url       text NOT NULL DEFAULT '',
+  rationale       text NOT NULL DEFAULT '',
+  scheduled_at    timestamptz,
+  risk_tier       text NOT NULL DEFAULT 'HIGH' CHECK (risk_tier IN ('LOW','MEDIUM','HIGH')),
+  critic_json     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  approval_status text NOT NULL DEFAULT 'pending' CHECK (approval_status IN ('pending','approved','rejected')),
+  approved_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  publish_status  text NOT NULL DEFAULT 'none' CHECK (publish_status IN ('none','queued','publishing','published','failed')),
+  idempotency_key text,
+  external_post_id text NOT NULL DEFAULT '',
+  attempts        int NOT NULL DEFAULT 0,
+  last_error      text NOT NULL DEFAULT '',
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS campaign_posts_idem_idx ON campaign_posts(idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS campaign_posts_goal_idx ON campaign_posts(goal_id, scheduled_at);
+CREATE INDEX IF NOT EXISTS campaign_posts_client_idx ON campaign_posts(client_id, approval_status);
+
+CREATE TABLE IF NOT EXISTS post_metrics (
+  id           bigserial PRIMARY KEY,
+  post_id      uuid NOT NULL REFERENCES campaign_posts(id) ON DELETE CASCADE,
+  client_id    uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  captured_at  timestamptz NOT NULL DEFAULT now(),
+  impressions  int NOT NULL DEFAULT 0,
+  reach        int NOT NULL DEFAULT 0,
+  clicks       int NOT NULL DEFAULT 0,
+  engagements  int NOT NULL DEFAULT 0,
+  leads        int NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS post_metrics_post_idx ON post_metrics(post_id, captured_at DESC);
+
+-- Brand memory for RAG. Embeddings are real[] (cosine computed in-app); swap to
+-- pgvector later if the Postgres image gains the extension.
+CREATE TABLE IF NOT EXISTS brand_memory (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id  uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  kind       text NOT NULL CHECK (kind IN ('tone','product','top_post','visual_token','banned_word')),
+  text       text NOT NULL,
+  embedding  real[],
+  metadata   jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS brand_memory_client_idx ON brand_memory(client_id, kind);
+
+CREATE TABLE IF NOT EXISTS social_connections (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id   uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  platform    text NOT NULL,
+  account_ref text NOT NULL DEFAULT '',
+  token_enc   text NOT NULL,                           -- AES-256-GCM, see lib/crypto.ts
+  refresh_enc text NOT NULL DEFAULT '',
+  key_version int NOT NULL DEFAULT 1,
+  scopes      text[] NOT NULL DEFAULT '{}',
+  expires_at  timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (client_id, platform, account_ref)
+);
+
+-- Defense in depth: RLS keyed on a per-transaction setting. The app role is not
+-- BYPASSRLS; code that does not set app.client_id sees nothing on these tables.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['campaign_goals','campaign_posts','agent_steps','post_metrics','brand_memory','social_connections','workspace_settings']
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format($p$CREATE POLICY tenant_isolation ON %I
+      USING (client_id = nullif(current_setting('app.client_id', true), '')::uuid)
+      WITH CHECK (client_id = nullif(current_setting('app.client_id', true), '')::uuid)$p$, t);
+  END LOOP;
+END $$;

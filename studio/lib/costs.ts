@@ -10,7 +10,8 @@ export type CostPipeline =
   | "lead_source"
   | "skip_trace"
   | "email"
-  | "publishing";
+  | "publishing"
+  | "competitor_intel";
 
 export async function recordCost(input: {
   clientId: string | null;
@@ -19,10 +20,14 @@ export async function recordCost(input: {
   units?: number;
   costUsd?: number;
   meta?: Record<string, unknown>;
+  goalId?: string | null;
+  stepId?: string | null;
+  tokensIn?: number | null;
+  tokensOut?: number | null;
 }): Promise<void> {
   await sql(
-    `INSERT INTO cost_ledger (client_id, pipeline, provider, units, cost_usd, meta)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
+    `INSERT INTO cost_ledger (client_id, pipeline, provider, units, cost_usd, meta, goal_id, step_id, tokens_in, tokens_out)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       input.clientId,
       input.pipeline,
@@ -30,6 +35,10 @@ export async function recordCost(input: {
       input.units ?? 0,
       input.costUsd ?? 0,
       JSON.stringify(input.meta ?? {}),
+      input.goalId ?? null,
+      input.stepId ?? null,
+      input.tokensIn ?? null,
+      input.tokensOut ?? null,
     ],
   );
 }
