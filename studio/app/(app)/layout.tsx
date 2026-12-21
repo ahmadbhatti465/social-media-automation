@@ -8,6 +8,7 @@ import { pendingApprovalCount, resolveClient } from "@/lib/queries";
 import { Nav, type NavItem } from "./nav";
 import QueryToasts from "../query-toasts";
 import { Sidebar } from "./components/sidebar";
+import { CommandPalette } from "./components/command-palette";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -15,13 +16,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const pending = await pendingApprovalCount(client.id);
 
   const items: NavItem[] = [
-    { href: "/", label: "Overview", icon: "dashboard" },
-    { href: "/approvals", label: "Approvals", icon: "file-text", count: pending },
-    { href: "/listings", label: "Listings", icon: "file-text" },
-    { href: "/leads", label: "Leads", icon: "users" },
-    { href: "/calls", label: "Calls", icon: "phone" },
+    { href: "/", label: "Overview", icon: "overview" },
+    { href: "/approvals", label: "Approvals", icon: "approvals", count: pending },
+    { href: "/listings", label: "Listings", icon: "listings" },
+    { href: "/leads", label: "Leads", icon: "leads" },
+    { href: "/calls", label: "Calls", icon: "calls" },
     { href: "/calendar", label: "Calendar", icon: "calendar" },
-    { href: "/analytics", label: "Analytics", icon: "bar-chart" },
+    { href: "/competitors", label: "Competitors", icon: "target" },
+    { href: "/analytics", label: "Analytics", icon: "analytics" },
     { href: "/settings", label: "Settings", icon: "settings" },
   ];
 
@@ -33,6 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="content">{children}</div>
       </main>
 
+      <CommandPalette items={items} />
       <QueryToasts />
     </div>
   );

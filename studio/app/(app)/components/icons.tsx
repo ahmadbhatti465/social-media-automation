@@ -53,7 +53,13 @@ export type IconName =
   | "filter"
   | "lock"
   | "credit-card"
-  | "globe";
+  | "globe"
+  | "target"
+  | "sun"
+  | "moon"
+  | "monitor"
+  | "command"
+  | "corner-down-left";
 
 const PATHS: Record<IconName, ReactNode> = {
   overview: (
@@ -333,6 +339,40 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="9" />
       <path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" />
+    </>
+  ),
+  target: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1.2" />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+    </>
+  ),
+  moon: (
+    <>
+      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+    </>
+  ),
+  monitor: (
+    <>
+      <rect x="2" y="3" width="20" height="14" rx="2" />
+      <path d="M8 21h8M12 17v4" />
+    </>
+  ),
+  command: (
+    <>
+      <path d="M15 6a3 3 0 1 1 3 3h-3zM15 6v12M15 18a3 3 0 1 0 3-3h-3zM9 6a3 3 0 1 0-3 3h3zM9 6v12M9 18a3 3 0 1 1-3-3h3zM9 9h6M9 15h6" />
+    </>
+  ),
+  "corner-down-left": (
+    <>
+      <path d="M20 4v7a4 4 0 0 1-4 4H4M9 10l-5 5 5 5" />
     </>
   ),
 };

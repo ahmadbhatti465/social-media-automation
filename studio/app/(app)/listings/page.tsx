@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { fmtDate, money, titleCase } from "@/lib/format";
 import { listListings, resolveClient } from "@/lib/queries";
 import { ImagePlus, MapPin, ChevronRight } from "../components/icons";
+import { EmptyState } from "../components/empty-state";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ export default async function ListingsPage() {
         <div>
           <h1>Listings</h1>
           <p>
-            Enter an address and photos — the launch kit renders a vertical video,
+            Enter an address and photos. The launch kit renders a vertical video,
             carousel, flyer and email in one pass.
           </p>
         </div>
@@ -31,20 +32,7 @@ export default async function ListingsPage() {
       </div>
 
       {listings.length === 0 ? (
-        <div className="card empty animate-in delay-150">
-          <div style={{ width: 56, height: 56, borderRadius: 16, background: "var(--surface-2)", border: "1px solid var(--border)", display: "grid", placeItems: "center", margin: "0 auto 16px", color: "var(--faint)", fontSize: 26 }}>
-            <MapPin size={22} />
-          </div>
-          <h3>No listings yet</h3>
-          <p>
-            Add a listing to generate its marketing kit. You only need the address,
-            price and photos — MLS import comes later.
-          </p>
-          <Link className="btn btn-primary btn-ripple" href="/listings/new">
-            Add the first listing
-            <ChevronRight size={14} style={{ verticalAlign: -1, marginLeft: 6 }} />
-          </Link>
-        </div>
+        <EmptyState icon="listings" title="No listings yet" action={{ href: "/listings/new", label: "Add the first listing" }} className="animate-in delay-150">Add a listing to generate its marketing kit. You only need the address, price and photos. MLS import comes later.</EmptyState>
       ) : (
         <div className="grid grid-2 stagger">
           {listings.map((listing) => (

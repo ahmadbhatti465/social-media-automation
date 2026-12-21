@@ -7,7 +7,8 @@ import { listContent, resolveClient } from "@/lib/queries";
 
 import { ApprovalCard } from "../components/approval-card";
 import { ApprovalHotkeys } from "./components/approval-hotkeys";
-import { Shield, Play, ChevronRight } from "../components/icons";
+import { Play, ChevronRight } from "../components/icons";
+import { EmptyState } from "../components/empty-state";
 
 export const dynamic = "force-dynamic";
 
@@ -85,15 +86,7 @@ export default async function ApprovalsPage({
       </div>
 
       {items.length === 0 ? (
-        <div className="card empty animate-in delay-225">
-          <div style={{ width: 56, height: 56, borderRadius: 16, background: "var(--surface-2)", border: "1px solid var(--border)", display: "grid", placeItems: "center", margin: "0 auto 16px", color: "var(--faint)", fontSize: 26 }}>
-            <Shield size={22} />
-          </div>
-          <h3>Nothing here</h3>
-          <p>
-            Draft a few ideas, or wait for the scheduled content engine to fill the queue.
-          </p>
-        </div>
+        <EmptyState icon="approvals" title="Nothing here" className="animate-in delay-225">Draft a few ideas, or wait for the scheduled content engine to fill the queue.</EmptyState>
       ) : (
         <div className="grid grid-3 stagger">
           {items.map((item) => (

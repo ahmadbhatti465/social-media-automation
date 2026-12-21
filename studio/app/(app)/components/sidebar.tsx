@@ -10,6 +10,8 @@ import { initials } from "@/lib/format";
 import type { NavItem } from "../nav";
 import { Nav } from "../nav";
 import { Menu, XIcon, LayoutDashboard } from "./icons";
+import { SearchTrigger } from "./command-palette";
+import { ThemeToggle } from "./theme-toggle";
 
 interface SidebarProps {
   user: { name?: string | null; email?: string | null; role?: string };
@@ -49,6 +51,8 @@ export function Sidebar({ user, client, pending, items }: SidebarProps) {
         <span>{client.name ? `${client.name} · ${client.brokerage || "Independent"}` : "Real Estate Automation"}</span>
       </Link>
 
+      <SearchTrigger />
+
       <Nav items={items} />
 
       <div className="sidebar-foot">
@@ -59,6 +63,7 @@ export function Sidebar({ user, client, pending, items }: SidebarProps) {
             <small>{user.role}</small>
           </div>
         </div>
+        <ThemeToggle />
         <form action={logoutAction}>
           <button className="btn btn-ghost btn-sm btn-block" type="submit">
             Sign out

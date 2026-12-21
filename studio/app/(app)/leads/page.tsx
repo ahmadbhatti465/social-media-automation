@@ -3,7 +3,8 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { relative, titleCase } from "@/lib/format";
 import { listLeads, resolveClient } from "@/lib/queries";
-import { Users, Search, ChevronRight } from "../components/icons";
+import { Search, ChevronRight } from "../components/icons";
+import { EmptyState } from "../components/empty-state";
 
 export const dynamic = "force-dynamic";
 
@@ -57,13 +58,7 @@ export default async function LeadsPage({
 
       <div className={`card hover-lift reveal delay-225`}>
         {leads.length === 0 ? (
-          <div className="empty animate-in delay-300">
-            <div style={{ width: 56, height: 56, borderRadius: 16, background: "var(--surface-2)", border: "1px solid var(--border)", display: "grid", placeItems: "center", margin: "0 auto 16px", color: "var(--faint)", fontSize: 26 }}>
-              <Users size={22} />
-            </div>
-            <h3>No leads in this view</h3>
-            <p>Inbound leads land here from Zillow, forms, DMs and missed calls.</p>
-          </div>
+          <EmptyState bare icon="leads" title="No leads in this view">Inbound leads land here from Zillow, forms, DMs and missed calls.</EmptyState>
         ) : (
           <div className="table-wrap">
             <table className="table">

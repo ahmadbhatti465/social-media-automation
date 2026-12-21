@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { duration, money, relative, titleCase, truncate } from "@/lib/format";
 import { listCalls, resolveClient, weeklyReport } from "@/lib/queries";
 import { Phone, DollarSign, ChevronRight } from "../components/icons";
+import { EmptyState } from "../components/empty-state";
 
 export const dynamic = "force-dynamic";
 
@@ -66,16 +67,8 @@ export default async function CallsPage() {
 
       <div className={`card hover-lift reveal delay-300`}>
         {calls.length === 0 ? (
-          <div className="empty animate-in delay-375">
-            <div style={{ width: 56, height: 56, borderRadius: 16, background: "var(--surface-2)", border: "1px solid var(--border)", display: "grid", placeItems: "center", margin: "0 auto 16px", color: "var(--faint)", fontSize: 26 }}>
-              <Phone size={22} />
-            </div>
-            <h3>No calls yet</h3>
-            <p>
-              The caller only dials leads with a phone number, no DNC flag, and inside
-              quiet hours. Start one from a lead page.
-            </p>
-          </div>
+          <EmptyState bare icon="calls" title="No calls yet">The caller only dials leads with a phone number, no DNC flag, and inside
+              quiet hours. Start one from a lead page.</EmptyState>
         ) : (
           <div className="table-wrap">
             <table className="table">
