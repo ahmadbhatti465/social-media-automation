@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit } from "./audit";
+import { assertCanRun } from "./billing/entitlements";
 import { requireUser } from "./auth";
 import { hasRole, type RoleName } from "./rbac";
 import { resolveClient } from "./queries";
@@ -36,6 +37,7 @@ export async function createGoalAction(fd: FormData): Promise<void> {
     const platforms = fd.getAll("platforms").map(String).filter((p) => PLATFORMS.includes(p));
     if (!platforms.length) throw new Error("Pick at least one platform.");
     const days = Math.min(60, Math.max(1, Number(fd.get("days")) || 7));
+    await assertCanRun(client.id);
     if (!(await underCostCap(client.id, client.monthly_cost_cap_usd))) throw new Error("Monthly cost cap reached.");
     const banned = str(fd, "banned").split(",").map((s) => s.trim()).filter(Boolean);
     id = await withTenant(client.id, async (db) => {

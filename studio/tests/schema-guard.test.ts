@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 import { hashInviteToken, newInviteToken } from "../lib/members";
 
-const schema = readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8");
+const migDir = new URL("../db/migrations/", import.meta.url);
+const migrations = readdirSync(migDir).filter((f) => f.endsWith(".sql")).map((f) => readFileSync(new URL(f, migDir), "utf8")).join(String.fromCharCode(10));
+const schema = readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8") + String.fromCharCode(10) + migrations;
 
 // Tenant tables that must be protected by row-level security. Add new
 // tenant-scoped GaaS tables here so a missing policy fails CI.
@@ -12,6 +14,7 @@ const RLS_TABLES = [
   "campaign_goals", "campaign_posts", "agent_steps", "post_metrics", "brand_memory",
   "social_connections", "workspace_settings", "comment_replies",
   "memberships", "invites", "api_keys", "audit_log",
+  "subscriptions", "billable_events",
 ];
 
 test("every tenant GaaS table has row-level security enabled", () => {

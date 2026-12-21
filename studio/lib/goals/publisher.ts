@@ -1,3 +1,4 @@
+import { meterPostPublished } from "../billing/events";
 import { withTenant } from "../tenant";
 import { callTool, ApprovalRequired } from "../agents/tools";
 import { idempotencyKey } from "../agents/retry";
@@ -43,6 +44,7 @@ export async function publishPost(clientId: string, postId: string, opts: { fina
       mediaUrls: post.media_url ? [post.media_url] : [], scheduledAt: post.scheduled_at.toISOString(),
     });
     await withTenant(clientId, (db) => db.query(`UPDATE campaign_posts SET publish_status='published', external_post_id=$2, last_error='', updated_at=now() WHERE id=$1`, [postId, out.externalId]));
+    await meterPostPublished(clientId, postId);
     await finishPublishingIfDone(clientId, post.goal_id);
     return "published";
   } catch (e) {

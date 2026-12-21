@@ -1,5 +1,6 @@
 import { withTenant } from "../tenant";
 import { recordCost } from "../costs";
+import { meterTokens } from "../billing/events";
 import type { RiskTier } from "./risk";
 import type { LlmUsage } from "../llm";
 
@@ -40,6 +41,9 @@ export async function logStep(s: StepInput): Promise<string> {
       goalId: s.goalId, stepId: id, tokensIn: s.usage.tokensIn, tokensOut: s.usage.tokensOut,
       meta: { role: s.role, tool: s.tool ?? "" },
     });
+  }
+  if (s.usage && s.usage.tokensIn + s.usage.tokensOut > 0) {
+    await meterTokens(s.clientId, id, s.usage.tokensIn + s.usage.tokensOut);
   }
   return id;
 }

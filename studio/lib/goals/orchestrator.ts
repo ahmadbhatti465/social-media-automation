@@ -1,3 +1,5 @@
+import { canRun } from "../billing/entitlements";
+import { meterGoalCompletion } from "../billing/events";
 import { withTenant } from "../tenant";
 import { transition, type GoalStatus } from "./state";
 import { logStep } from "../agents/steps";
@@ -63,6 +65,15 @@ const move = (clientId: string, goalId: string, to: GoalStatus, reason = "") =>
 export async function advanceGoal(clientId: string, goalId: string): Promise<Next> {
   const goal = await loadGoal(clientId, goalId);
   if (goal.status === "COMPLETED" || goal.status === "FAILED") return { kind: "done" };
+
+  const access = await canRun(clientId);
+  if (!access.canRun) {
+    // Pause (don't fail) so work resumes once billing is fixed; log once per reason.
+    const last = await withTenant(clientId, async (db) => (await db.query<{ message: string }>(`SELECT message FROM agent_steps WHERE goal_id=$1 ORDER BY seq DESC LIMIT 1`, [goalId])).rows[0]?.message);
+    const msg = `Paused: ${access.reason}`;
+    if (last !== msg) await logStep({ clientId, goalId, role: "system", message: msg, status: "blocked" });
+    return { kind: "monitor", delayMs: 15 * 60_000 };
+  }
 
   if (goal.status !== "QUEUED" && (await goalCost(clientId, goalId)) > Number(goal.cost_cap_usd)) {
     return fail(clientId, goalId, `cost cap of $${goal.cost_cap_usd} reached`);
@@ -204,6 +215,7 @@ async function monitorStep(clientId: string, goalId: string, goal: GoalRow, ctx:
   const { generateRecommendations } = await import("./analyst");
   await generateRecommendations(clientId, goalId, goal);
   await move(clientId, goalId, "COMPLETED");
+  await meterGoalCompletion(clientId, goalId);
   await logStep({ clientId, goalId, role: "analyst", message: "Campaign complete — see the Outcome ledger for results and recommendations" });
   return { kind: "done" };
 }

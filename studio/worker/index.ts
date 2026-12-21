@@ -1,5 +1,6 @@
 /** Long-running agent worker: `npm run worker`. HTTP never runs agent steps; it only enqueues. */
 import { Worker } from "bullmq";
+import { reportUsage } from "../lib/billing/report";
 import { advanceGoal } from "../lib/goals/orchestrator";
 import { publishPost } from "../lib/goals/publisher";
 import { enqueueAdvance, enqueuePublish, redisConnection, ORCH_QUEUE, PUBLISH_QUEUE } from "../lib/goals/queue";
@@ -44,7 +45,11 @@ for (const w of [orch, pub]) {
   w.on("failed", (job, err) => console.error(`[worker:${w.name}] job ${job?.id} failed (attempt ${job?.attemptsMade}): ${err.message}`));
   w.on("error", (err) => console.error(`[worker:${w.name}] ${err.message}`));
 }
+// Push overage credits to Stripe every few minutes (idempotent; no-op without STRIPE_SECRET_KEY).
+const reporter = setInterval(() => {
+  reportUsage().then((r) => { if (r.sent || r.failed) console.info(`[billing] usage report sent=${r.sent} failed=${r.failed}`); }).catch((e) => console.error("[billing] report error", e.message));
+}, Number(process.env.BILLING_REPORT_INTERVAL_MS ?? 5 * 60_000));
 console.info("[worker] started");
-const stop = async () => { await Promise.all([orch.close(), pub.close()]); process.exit(0); };
+const stop = async () => { clearInterval(reporter); await Promise.all([orch.close(), pub.close()]); process.exit(0); };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
