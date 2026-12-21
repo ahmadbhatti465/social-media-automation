@@ -1,4 +1,4 @@
-export type Role = "owner" | "client" | "viewer";
+export type Role = "owner" | "admin" | "approver" | "editor" | "viewer" | "client";
 
 export interface SessionUser {
   id: string;

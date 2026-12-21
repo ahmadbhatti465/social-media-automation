@@ -1,4 +1,5 @@
 import { fail } from "./api-auth";
+import { authenticatedTenant } from "./api-tenant";
 import { one } from "./db";
 import type { Client } from "./types";
 
@@ -11,6 +12,15 @@ export async function clientFor(
   req: Request,
   explicit?: string | null,
 ): Promise<Client> {
+  // A per-tenant API key pins the request to its own workspace; any
+  // caller-supplied slug / body.client is ignored.
+  const pinned = authenticatedTenant(req);
+  if (pinned) {
+    const own = await one<Client>(`SELECT * FROM clients WHERE id = $1`, [pinned]);
+    if (!own) throw new Error("workspace not found");
+    return own;
+  }
+
   const url = new URL(req.url);
   const slug = (
     explicit ||

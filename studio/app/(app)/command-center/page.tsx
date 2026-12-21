@@ -1,3 +1,4 @@
+import { hasRole } from "@/lib/rbac";
 import Link from "next/link";
 import { createGoalAction, disconnectAction, saveAutopilotAction } from "@/lib/goal-actions";
 import { ADAPTERS, PLATFORM_IDS } from "@/lib/platforms";
@@ -61,8 +62,8 @@ export default async function CommandCenter() {
             <label className="tiny"><input type="checkbox" name="autopilot" defaultChecked={!!settings?.autopilot_mode} /> <strong>Autopilot</strong> — publish posts that pass the brand check without asking</label>
             <label className="tiny"><input type="checkbox" name="medium_auto" defaultChecked={!!settings?.medium_auto} /> Auto-run medium-risk actions (e.g. boosting within budget)</label>
             <label className="tiny"><input type="checkbox" name="auto_reply" defaultChecked={!!settings?.auto_reply_enabled} /> Auto-reply to routine FAQ comments (needs medium-risk auto-run or Autopilot; everything else is queued for you)</label>
-            <button className="btn" type="submit" disabled={user.role !== "owner"}>Save</button>
-            {user.role !== "owner" ? <p className="tiny faint">Only workspace owners can change this.</p> : null}
+            <button className="btn" type="submit" disabled={!hasRole(user.role, "admin")}>Save</button>
+            {!hasRole(user.role, "admin") ? <p className="tiny faint">Only workspace admins can change this.</p> : null}
           </form>
         </section>
       </div>
@@ -81,8 +82,8 @@ export default async function CommandCenter() {
                     <td>{c ? <>Connected as <strong>{c.label}</strong>{c.expiresAt ? <span className="tiny faint"> · token renews automatically</span> : null}</> : a.configured() ? <span className="faint">Not connected — posts go through Postiz if set up</span> : <span className="faint">Not configured on this server</span>}</td>
                     <td style={{ textAlign: "right" }}>
                       {c ? (
-                        <form action={disconnectAction}><input type="hidden" name="platform" value={id} /><button className="btn btn-ghost" type="submit" disabled={user.role !== "owner"}>Disconnect</button></form>
-                      ) : a.configured() && user.role === "owner" ? <a className="btn" href={`/api/oauth/${id}/start`}>Connect</a> : null}
+                        <form action={disconnectAction}><input type="hidden" name="platform" value={id} /><button className="btn btn-ghost" type="submit" disabled={!hasRole(user.role, "admin")}>Disconnect</button></form>
+                      ) : a.configured() && hasRole(user.role, "admin") ? <a className="btn" href={`/api/oauth/${id}/start`}>Connect</a> : null}
                     </td>
                   </tr>
                 );

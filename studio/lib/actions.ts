@@ -1,5 +1,7 @@
 "use server";
 
+import { audit } from "./audit";
+import { hasRole, type RoleName } from "./rbac";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -33,8 +35,15 @@ function num(fd: FormData, key: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-async function ctx(fd: FormData): Promise<{ userId: string; client: Client }> {
+async function ctx(
+  fd: FormData,
+  min: RoleName = "editor",
+): Promise<{ userId: string; client: Client }> {
   const user = await requireUser();
+  // RBAC: viewers are read-only; approvals need approver or higher.
+  if (!hasRole(user.role, min)) {
+    redirect(`/approvals?error=${encodeURIComponent(`Your role (${user.role}) cannot do that.`)}`);
+  }
   const client = await resolveClient(user, str(fd, "client_id") || null);
   return { userId: user.id, client };
 }
@@ -45,7 +54,7 @@ function errRedirect(path: string, err: unknown): never {
 
 // ── content ────────────────────────────────────────────────────────────────
 export async function approveAction(fd: FormData): Promise<void> {
-  const { userId, client } = await ctx(fd);
+  const { userId, client } = await ctx(fd, "approver");
   const id = str(fd, "id");
   const caption = str(fd, "caption");
 
@@ -66,7 +75,7 @@ export async function approveAction(fd: FormData): Promise<void> {
 }
 
 export async function rejectAction(fd: FormData): Promise<void> {
-  const { userId, client } = await ctx(fd);
+  const { userId, client } = await ctx(fd, "approver");
   const id = str(fd, "id");
   await content.reject(client, id, userId, str(fd, "note") || "rejected in Studio");
   revalidatePath("/approvals");
@@ -74,7 +83,7 @@ export async function rejectAction(fd: FormData): Promise<void> {
 }
 
 export async function batchApproveAction(fd: FormData): Promise<void> {
-  const { userId, client } = await ctx(fd);
+  const { userId, client } = await ctx(fd, "approver");
   const ids = str(fd, "ids").split(",").filter(Boolean);
   const result = await content.batchApprove(client, ids, userId);
   revalidatePath("/approvals");
@@ -244,7 +253,8 @@ export async function generateKitAction(fd: FormData): Promise<void> {
 
 // ── settings + ops ─────────────────────────────────────────────────────────
 export async function saveSettingsAction(fd: FormData): Promise<void> {
-  const { client } = await ctx(fd);
+  const { userId, client } = await ctx(fd, "admin");
+  await audit({ clientId: client.id, actor: { type: "user", id: userId }, action: "settings.update" });
   const brand = {
     voice: str(fd, "voice"),
     city: str(fd, "city"),

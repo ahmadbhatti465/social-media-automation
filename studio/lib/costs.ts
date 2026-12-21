@@ -1,4 +1,5 @@
-import { one, sql } from "./db";
+import { sql } from "./db";
+import { withTenant } from "./tenant";
 
 export type CostPipeline =
   | "llm"
@@ -25,32 +26,35 @@ export async function recordCost(input: {
   tokensIn?: number | null;
   tokensOut?: number | null;
 }): Promise<void> {
-  await sql(
-    `INSERT INTO cost_ledger (client_id, pipeline, provider, units, cost_usd, meta, goal_id, step_id, tokens_in, tokens_out)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-    [
-      input.clientId,
-      input.pipeline,
-      input.provider,
-      input.units ?? 0,
-      input.costUsd ?? 0,
-      JSON.stringify(input.meta ?? {}),
-      input.goalId ?? null,
-      input.stepId ?? null,
-      input.tokensIn ?? null,
-      input.tokensOut ?? null,
-    ],
-  );
+  const text = `INSERT INTO cost_ledger (client_id, pipeline, provider, units, cost_usd, meta, goal_id, step_id, tokens_in, tokens_out)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`;
+  const params = [
+    input.clientId,
+    input.pipeline,
+    input.provider,
+    input.units ?? 0,
+    input.costUsd ?? 0,
+    JSON.stringify(input.meta ?? {}),
+    input.goalId ?? null,
+    input.stepId ?? null,
+    input.tokensIn ?? null,
+    input.tokensOut ?? null,
+  ];
+  // Tenant-scoped writes run under RLS context; system rows (no tenant) don't.
+  if (input.clientId) await withTenant(input.clientId, (db) => db.query(text, params));
+  else await sql(text, params);
 }
 
 export async function monthToDateCost(clientId: string): Promise<number> {
-  const row = await one<{ total: number }>(
-    `SELECT coalesce(sum(cost_usd), 0)::float AS total
-       FROM cost_ledger
-      WHERE client_id = $1 AND created_at >= date_trunc('month', now())`,
-    [clientId],
-  );
-  return row?.total ?? 0;
+  return withTenant(clientId, async (db) => {
+    const r = await db.query<{ total: number }>(
+      `SELECT coalesce(sum(cost_usd), 0)::float AS total
+         FROM cost_ledger
+        WHERE client_id = $1 AND created_at >= date_trunc('month', now())`,
+      [clientId],
+    );
+    return r.rows[0]?.total ?? 0;
+  });
 }
 
 /** Returns false when the client's monthly cap has been reached. */

@@ -4,6 +4,7 @@ import { saveSettingsAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
 import { many } from "@/lib/db";
 import { resolveClient } from "@/lib/queries";
+import { can } from "@/lib/rbac";
 import { Shield, Lock, CreditCard, Globe, ChevronRight } from "../components/icons";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,7 @@ export default async function SettingsPage({
         <div>
           <h1>Settings</h1>
           <p>Brand voice, posting targets, and what is connected.</p>
+          {can(user.role, "manage_members") ? <p className="tiny"><Link href="/settings/members">Team</Link> · <Link href="/settings/access">API keys &amp; audit log</Link></p> : null}
         </div>
       </div>
 

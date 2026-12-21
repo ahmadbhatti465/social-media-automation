@@ -542,3 +542,103 @@ BEGIN
     USING (client_id = nullif(current_setting('app.client_id', true), '')::uuid)
     WITH CHECK (client_id = nullif(current_setting('app.client_id', true), '')::uuid);
 END $$;
+
+-- ── GaaS platform foundation: memberships, RBAC, API keys, audit ────────────
+-- Roles: owner > admin > approver > editor > viewer. 'client' is the legacy
+-- role and is treated as 'approver' (it could already approve posts).
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check
+  CHECK (role IN ('owner','admin','approver','editor','viewer','client'));
+
+CREATE TABLE IF NOT EXISTS memberships (
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_id   uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  role        text NOT NULL DEFAULT 'viewer'
+              CHECK (role IN ('owner','admin','approver','editor','viewer','client')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, client_id)
+);
+CREATE INDEX IF NOT EXISTS memberships_client_idx ON memberships(client_id);
+-- Backfill: every existing user with a workspace becomes a member of it.
+INSERT INTO memberships (user_id, client_id, role)
+SELECT id, client_id, role FROM users WHERE client_id IS NOT NULL
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS invites (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id   uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  email       text NOT NULL,
+  role        text NOT NULL DEFAULT 'viewer'
+              CHECK (role IN ('admin','approver','editor','viewer')),
+  token_hash  text NOT NULL UNIQUE,
+  invited_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  expires_at  timestamptz NOT NULL,
+  accepted_at timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS invites_client_idx ON invites(client_id);
+
+-- Per-tenant API keys. Only a SHA-256 of the key is stored; the plaintext is
+-- shown once at creation. `prefix` is the non-secret lookup handle.
+CREATE TABLE IF NOT EXISTS api_keys (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id    uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  name         text NOT NULL DEFAULT '',
+  prefix       text NOT NULL UNIQUE,
+  key_hash     text NOT NULL,
+  scopes       text[] NOT NULL DEFAULT ARRAY['read']::text[],
+  created_by   uuid REFERENCES users(id) ON DELETE SET NULL,
+  last_used_at timestamptz,
+  expires_at   timestamptz,
+  revoked_at   timestamptz,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS api_keys_client_idx ON api_keys(client_id);
+
+-- Tenant-wide audit trail (append-only: no UPDATE/DELETE privilege for `app`).
+CREATE TABLE IF NOT EXISTS audit_log (
+  id          bigserial PRIMARY KEY,
+  client_id   uuid REFERENCES clients(id) ON DELETE CASCADE,
+  actor_type  text NOT NULL DEFAULT 'user' CHECK (actor_type IN ('user','api_key','agent','system')),
+  actor_id    text NOT NULL DEFAULT '',
+  action      text NOT NULL,
+  target      text NOT NULL DEFAULT '',
+  meta        jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ip          text NOT NULL DEFAULT '',
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS audit_log_client_idx ON audit_log(client_id, created_at DESC);
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['memberships','invites','api_keys','audit_log']
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+  END LOOP;
+  -- Tenant-scoped reads/writes when app.client_id is set.
+  -- Invites are redeemed by token before a tenant is known (app.invite_lookup).
+  CREATE POLICY tenant_isolation ON invites
+    USING (client_id = nullif(current_setting('app.client_id', true), '')::uuid
+           OR current_setting('app.invite_lookup', true) = 'on')
+    WITH CHECK (client_id = nullif(current_setting('app.client_id', true), '')::uuid
+           OR current_setting('app.invite_lookup', true) = 'on');
+  CREATE POLICY tenant_isolation ON memberships
+    USING (client_id = nullif(current_setting('app.client_id', true), '')::uuid)
+    WITH CHECK (client_id = nullif(current_setting('app.client_id', true), '')::uuid);
+  -- API-key lookup happens before a tenant is known (the key *is* the proof),
+  -- so keys and audit inserts use `app.client_id` OR the pre-auth marker.
+  CREATE POLICY tenant_isolation ON api_keys
+    USING (client_id = nullif(current_setting('app.client_id', true), '')::uuid
+           OR current_setting('app.key_lookup', true) = 'on')
+    WITH CHECK (client_id = nullif(current_setting('app.client_id', true), '')::uuid);
+  CREATE POLICY tenant_isolation ON audit_log
+    USING (client_id = nullif(current_setting('app.client_id', true), '')::uuid)
+    WITH CHECK (client_id IS NULL
+           OR client_id = nullif(current_setting('app.client_id', true), '')::uuid);
+  -- Append-only for the least-privilege role (no-op if the role is absent).
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app') THEN
+    REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM app;
+  END IF;
+END $$;

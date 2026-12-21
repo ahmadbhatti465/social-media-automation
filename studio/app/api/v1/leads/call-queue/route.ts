@@ -1,4 +1,5 @@
-import { checkApiKey, json } from "@/lib/api-auth";
+import { json } from "@/lib/api-auth";
+import { checkApiAuth } from "@/lib/api-tenant";
 import { apiError, clientFor } from "@/lib/api-route";
 import { callQueue } from "@/lib/leads";
 
@@ -6,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 /** The caller's dial list: scored leads, inside quiet hours, under the retry cap. */
 export async function GET(req: Request) {
-  const denied = checkApiKey(req);
+  const denied = await checkApiAuth(req, "read");
   if (denied) return denied;
   try {
     const client = await clientFor(req);

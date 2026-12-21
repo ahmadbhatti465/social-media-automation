@@ -1,3 +1,5 @@
+import { audit } from "@/lib/audit";
+import { hasRole } from "@/lib/rbac";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { adapterFor } from "@/lib/platforms";
@@ -31,13 +33,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
   let saved: { nonce?: string; verifier?: string } = {};
   try { saved = JSON.parse(decodeURIComponent(cookie?.slice(cookieName(platform).length + 1) ?? "{}")); } catch { /* fallthrough */ }
   const user = await getSessionUser();
-  if (!user || user.id !== state.userId || user.role !== "owner" || saved.nonce !== state.nonce || !saved.verifier) {
+  if (!user || user.id !== state.userId || !hasRole(user.role, "admin") || saved.nonce !== state.nonce || !saved.verifier) {
     return fail("The connection could not be verified. Please try again.");
   }
 
   try {
     const result = await adapter.exchange({ code, redirectUri: redirectUri(platform), codeVerifier: saved.verifier });
     await saveConnection(state.clientId, platform as PlatformId, result);
+    await audit({ clientId: state.clientId, actor: { type: "user", id: user.id }, action: "connection.connect", target: platform });
   } catch (e) {
     return fail(`Could not finish connecting ${adapter.label}: ${(e as Error).message}`.slice(0, 200));
   }

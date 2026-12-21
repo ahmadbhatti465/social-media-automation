@@ -1,4 +1,5 @@
-import { checkApiKey, json, readJson } from "@/lib/api-auth";
+import { json, readJson } from "@/lib/api-auth";
+import { checkApiAuth } from "@/lib/api-tenant";
 import { apiError, clientFor, requireFound } from "@/lib/api-route";
 import { updateContent } from "@/lib/content";
 import { getContent } from "@/lib/queries";
@@ -9,7 +10,7 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const denied = checkApiKey(req);
+  const denied = await checkApiAuth(req, "read");
   if (denied) return denied;
   try {
     const { id } = await params;
@@ -25,7 +26,7 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const denied = checkApiKey(req);
+  const denied = await checkApiAuth(req, "write");
   if (denied) return denied;
   try {
     const { id } = await params;

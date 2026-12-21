@@ -1,4 +1,5 @@
-import { checkApiKey, json, readJson } from "@/lib/api-auth";
+import { json, readJson } from "@/lib/api-auth";
+import { checkApiAuth } from "@/lib/api-tenant";
 import { apiError, clientFor, requireFound } from "@/lib/api-route";
 import { startCall } from "@/lib/leads";
 import { getLead } from "@/lib/queries";
@@ -9,7 +10,7 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const denied = checkApiKey(req);
+  const denied = await checkApiAuth(req, "write");
   if (denied) return denied;
   try {
     const { id } = await params;

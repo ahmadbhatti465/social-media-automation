@@ -1,4 +1,5 @@
-import { checkApiKey, json, readJson } from "@/lib/api-auth";
+import { json, readJson } from "@/lib/api-auth";
+import { checkApiAuth } from "@/lib/api-tenant";
 import { apiError, clientFor } from "@/lib/api-route";
 import { many } from "@/lib/db";
 import { weeklyReport } from "@/lib/queries";
@@ -7,7 +8,7 @@ import { sendWeeklyReport } from "@/lib/reports";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  const denied = checkApiKey(req);
+  const denied = await checkApiAuth(req, "read");
   if (denied) return denied;
   try {
     const client = await clientFor(req);
@@ -20,7 +21,7 @@ export async function GET(req: Request) {
 
 /** Sends the weekly email. Recipients: body.to → REPORT_TO → client's team. */
 export async function POST(req: Request) {
-  const denied = checkApiKey(req);
+  const denied = await checkApiAuth(req, "write");
   if (denied) return denied;
   try {
     const body = await readJson<{ client?: string; to?: string[] }>(req);

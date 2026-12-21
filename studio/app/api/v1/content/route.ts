@@ -1,4 +1,5 @@
-import { checkApiKey, json, readJson } from "@/lib/api-auth";
+import { json, readJson } from "@/lib/api-auth";
+import { checkApiAuth } from "@/lib/api-tenant";
 import { apiError, clientFor } from "@/lib/api-route";
 import { ideate } from "@/lib/content";
 import { listContent } from "@/lib/queries";
@@ -6,7 +7,7 @@ import { listContent } from "@/lib/queries";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  const denied = checkApiKey(req);
+  const denied = await checkApiAuth(req, "read");
   if (denied) return denied;
   try {
     const url = new URL(req.url);
@@ -26,7 +27,7 @@ export async function GET(req: Request) {
 
 /** POST /api/v1/content → drafts N ideas (status "idea"). Produce them next. */
 export async function POST(req: Request) {
-  const denied = checkApiKey(req);
+  const denied = await checkApiAuth(req, "write");
   if (denied) return denied;
   try {
     const body = await readJson<{ client?: string; count?: number; pillar?: string }>(req);

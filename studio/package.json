@@ -8,6 +8,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "db:reset": "node scripts/db-reset.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
     "db:reset:clean": "node scripts/db-reset.mjs --no-demo",
     "worker": "tsx worker/index.ts",
     "test": "tsx --test tests/",

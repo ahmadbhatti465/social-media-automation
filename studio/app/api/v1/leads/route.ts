@@ -1,4 +1,5 @@
-import { checkApiKey, json, readJson } from "@/lib/api-auth";
+import { json, readJson } from "@/lib/api-auth";
+import { checkApiAuth } from "@/lib/api-tenant";
 import { apiError, clientFor } from "@/lib/api-route";
 import { ingestLead, scoreLead, type LeadInput } from "@/lib/leads";
 import { listLeads } from "@/lib/queries";
@@ -6,7 +7,7 @@ import { listLeads } from "@/lib/queries";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  const denied = checkApiKey(req);
+  const denied = await checkApiAuth(req, "read");
   if (denied) return denied;
   try {
     const url = new URL(req.url);
@@ -21,7 +22,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const denied = checkApiKey(req);
+  const denied = await checkApiAuth(req, "write");
   if (denied) return denied;
   try {
     const body = await readJson<LeadInput & { client?: string; score?: boolean }>(req);

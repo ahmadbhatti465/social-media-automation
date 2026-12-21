@@ -1,4 +1,5 @@
-import { checkApiKey, json, readJson } from "@/lib/api-auth";
+import { json, readJson } from "@/lib/api-auth";
+import { checkApiAuth } from "@/lib/api-tenant";
 import { apiError, clientFor } from "@/lib/api-route";
 import { checkCompliance } from "@/lib/compliance";
 import { getContent } from "@/lib/queries";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
  * Body: { text?, content_id?, client?, use_llm?, require_disclosures? }
  */
 export async function POST(req: Request) {
-  const denied = checkApiKey(req);
+  const denied = await checkApiAuth(req, "write");
   if (denied) return denied;
   try {
     const body = await readJson<{

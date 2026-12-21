@@ -21,9 +21,14 @@ export async function resolveClient(
   requestedId?: string | null,
 ): Promise<Client> {
   if (user.client_id) {
+    // Workspace users are always pinned to their own tenant — never to a
+    // caller-supplied id or the "first client" fallback.
     const c = await one<Client>(`SELECT * FROM clients WHERE id = $1`, [user.client_id]);
     if (c) return c;
+    throw new Error("Your workspace no longer exists.");
   }
+  // Only the platform operator (owner with no workspace) may pick or default.
+  if (user.role !== "owner") throw new Error("No workspace is assigned to this account.");
   if (requestedId) {
     const c = await one<Client>(`SELECT * FROM clients WHERE id = $1`, [requestedId]);
     if (c) return c;

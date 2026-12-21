@@ -64,7 +64,7 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
   const goal = await loadGoal(clientId, goalId);
   if (goal.status === "COMPLETED" || goal.status === "FAILED") return { kind: "done" };
 
-  if (goal.status !== "QUEUED" && (await goalCost(goalId)) > Number(goal.cost_cap_usd)) {
+  if (goal.status !== "QUEUED" && (await goalCost(clientId, goalId)) > Number(goal.cost_cap_usd)) {
     return fail(clientId, goalId, `cost cap of $${goal.cost_cap_usd} reached`);
   }
   const policy = await policyFor(clientId, goal);

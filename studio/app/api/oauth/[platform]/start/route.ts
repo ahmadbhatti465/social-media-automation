@@ -1,3 +1,4 @@
+import { hasRole } from "@/lib/rbac";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { resolveClient } from "@/lib/queries";
@@ -12,7 +13,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
   const back = (msg: string) => NextResponse.redirect(`${base}/command-center?error=${encodeURIComponent(msg)}`);
   const user = await getSessionUser();
   if (!user) return NextResponse.redirect(`${base}/login`);
-  if (user.role !== "owner") return back("Only workspace owners can connect accounts.");
+  if (!hasRole(user.role, "admin")) return back("Only workspace admins can connect accounts.");
   const adapter = adapterFor(platform);
   if (!adapter) return back("Unknown platform.");
   if (!adapter.configured()) return back(`${adapter.label} is not configured on this server (missing app credentials).`);

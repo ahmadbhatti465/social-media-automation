@@ -1,0 +1,2 @@
+-- Forward-only migrations live here as NNNN_name.sql (run once, in order).
+-- Phase 2+ schema changes go in this directory, not db/schema.sql.

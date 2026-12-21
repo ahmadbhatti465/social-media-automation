@@ -2,7 +2,9 @@ import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { audit } from "./audit";
 import { one, sql, tx } from "./db";
+import { hasRole, type RoleName } from "./rbac";
 import {
   hashPassword,
   needsRehash,
@@ -72,6 +74,13 @@ export async function requireUser(): Promise<SessionUser> {
 export async function requireOwner(): Promise<SessionUser> {
   const user = await requireUser();
   if (user.role !== "owner") redirect("/approvals");
+  return user;
+}
+
+/** Require at least `min` in the user's workspace; viewers are read-only. */
+export async function requireRole(min: RoleName): Promise<SessionUser> {
+  const user = await requireUser();
+  if (!hasRole(user.role, min)) redirect("/approvals");
   return user;
 }
 
@@ -216,9 +225,20 @@ export async function signUp(input: SignupInput): Promise<AuthResult<SignupError
       );
       const created = userRow.rows[0];
       if (!created) throw new Error("user insert returned no row");
+      // memberships has tenant RLS: set the tenant for this transaction first.
+      await db.query(`SELECT set_config('app.client_id', $1, true)`, [clientId]);
+      await db.query(
+        `INSERT INTO memberships (user_id, client_id, role) VALUES ($1, $2, 'owner')`,
+        [created.id, clientId],
+      );
       return created;
     });
 
+    await audit({
+      clientId: user.client_id,
+      actor: { type: "user", id: user.id },
+      action: "auth.signup",
+    });
     return { ok: true, user };
   } catch (err) {
     const dbError = err as { code?: string; constraint?: string };
@@ -265,6 +285,11 @@ export async function signIn(
   }
   await sql(`UPDATE users SET last_login_at = now() WHERE id = $1`, [row.id]);
   await purgeExpiredLoginTokens();
+  await audit({
+    clientId: row.client_id,
+    actor: { type: "user", id: row.id },
+    action: "auth.login",
+  });
 
   return {
     ok: true,
@@ -313,9 +338,4 @@ export async function purgeExpiredLoginTokens(): Promise<void> {
     `DELETE FROM login_tokens
       WHERE used_at IS NOT NULL OR expires_at <= now()`,
   );
-}
-
-/** Owner sees everything; client users are scoped to their client_id. */
-export function scopedClientId(user: SessionUser): string | null {
-  return user.role === "owner" ? null : user.client_id;
 }

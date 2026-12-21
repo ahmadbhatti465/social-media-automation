@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { audit } from "./audit";
 import { requireUser } from "./auth";
+import { hasRole, type RoleName } from "./rbac";
 import { resolveClient } from "./queries";
 import { withTenant } from "./tenant";
 import { enqueueAdvance } from "./goals/queue";
@@ -15,8 +17,11 @@ import { addMemory, deleteMemory, MEMORY_KINDS, type MemoryKind } from "./memory
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const PLATFORMS = ["linkedin", "x", "instagram", "meta"];
 
-async function scope() {
+async function scope(min: RoleName = "editor") {
   const user = await requireUser();
+  if (!hasRole(user.role, min)) {
+    redirect(`/command-center?error=${encodeURIComponent(`Your role (${user.role}) cannot do that.`)}`);
+  }
   const client = await resolveClient(user);
   return { user, client };
 }
@@ -61,7 +66,7 @@ async function postGoal(clientId: string, postId: string): Promise<string> {
 }
 
 export async function reviewPostAction(fd: FormData): Promise<void> {
-  const { user, client } = await scope();
+  const { user, client } = await scope("approver");
   const postId = str(fd, "post_id");
   const op = str(fd, "op");
   let goalId = "";
@@ -81,20 +86,22 @@ export async function reviewPostAction(fd: FormData): Promise<void> {
 
 export async function saveAutopilotAction(fd: FormData): Promise<void> {
   const { user, client } = await scope();
-  if (user.role !== "owner") bounce("/command-center", "Only owners can change autopilot.");
+  if (!hasRole(user.role, "admin")) bounce("/command-center", "Only admins can change autopilot.");
   await withTenant(client.id, (db) => db.query(
     `INSERT INTO workspace_settings (client_id, autopilot_mode, medium_auto, auto_reply_enabled) VALUES ($1,$2,$3,$4)
      ON CONFLICT (client_id) DO UPDATE SET autopilot_mode=$2, medium_auto=$3, auto_reply_enabled=$4, updated_at=now()`,
     [client.id, fd.get("autopilot") === "on", fd.get("medium_auto") === "on", fd.get("auto_reply") === "on"]));
+  await audit({ clientId: client.id, actor: { type: "user", id: user.id }, action: "policy.autopilot_change", meta: { autopilot: fd.get("autopilot") === "on", medium_auto: fd.get("medium_auto") === "on", auto_reply: fd.get("auto_reply") === "on" } });
   revalidatePath("/command-center");
   redirect("/command-center");
 }
 
 export async function disconnectAction(fd: FormData): Promise<void> {
   const { user, client } = await scope();
-  if (user.role !== "owner") bounce("/command-center", "Only owners can disconnect accounts.");
+  if (!hasRole(user.role, "admin")) bounce("/command-center", "Only admins can disconnect accounts.");
   // Removes our stored tokens. Revoke the app's access in the platform's own settings to fully cut it off.
   await deleteConnection(client.id, str(fd, "platform"));
+  await audit({ clientId: client.id, actor: { type: "user", id: user.id }, action: "connection.disconnect", target: str(fd, "platform") });
   revalidatePath("/command-center");
   redirect("/command-center?saved=1");
 }
