@@ -5,7 +5,7 @@ import { fmtTime } from "@/lib/format";
 import { pendingApprovalCount, resolveClient } from "@/lib/queries";
 import { can } from "@/lib/rbac";
 import { decideApprovalAction } from "@/lib/runtime/actions";
-import { listPendingApprovals } from "@/lib/runtime/approvals";
+import { canDecide as mayDecide, listPendingApprovals } from "@/lib/runtime/approvals";
 import { withTenant } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +21,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     withTenant(client.id, async (db) => (await db.query<{ n: number }>(`SELECT count(*)::int n FROM comment_replies WHERE client_id=$1 AND status='pending'`, [client.id])).rows[0].n),
   ]);
   const canDecide = can(user.role, "approve");
+  const canApprove = (a: (typeof items)[number]) => mayDecide(user, a, "approved") === null;
 
   return (
     <>
@@ -43,7 +44,9 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             <li key={a.id} className="stack">
               <div><strong>{a.agent_name}</strong> wants to run <code>{a.tool}</code> <span className={`badge ${a.risk_tier === "HIGH" ? "badge-danger" : "badge-warn"}`}>{a.risk_tier}</span>
                 <span className="tiny faint"> · {fmtTime(a.requested_at)}{a.expires_at ? ` · expires ${fmtTime(a.expires_at)}` : ""} · <Link href={`/runs/${a.run_id}`}>view run</Link></span></div>
+              {a.reasons?.length ? <p className="tiny">Why: {a.reasons.join("; ")}.{a.escalated_at ? <span className="badge badge-danger"> escalated</span> : null} Needs: <strong>{a.required_role}</strong>.</p> : null}
               <pre className="tiny" style={{ whiteSpace: "pre-wrap", margin: 0 }}>{JSON.stringify(a.payload?.input ?? {}, null, 2)}</pre>
+              {canDecide && !canApprove(a) ? <p className="tiny faint">You can reject this, but approving needs a {a.required_role} (or a different person than the requester).</p> : null}
               {canDecide ? (
                 <form action={decideApprovalAction} className="row" style={{ gap: 8 }}>
                   <input type="hidden" name="id" value={a.id} />

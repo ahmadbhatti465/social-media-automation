@@ -9,6 +9,10 @@ import { decide, effectivePolicy, summarizeCall, type Autonomy } from "./policy"
 import { enqueueRun } from "./queue";
 import { executeTool, loadTools, schemaProblems, type ToolSpec } from "./tools";
 import { notifyApprovers } from "./notify";
+import { assertCanStartRun, getCapacity, haltState, limitsFor, tokensBlocked } from "./capacity";
+import { evaluateToolCall, type MergedRules } from "./guardrails";
+import { daySpend, effectiveRules, toolUsage } from "./policies";
+import { checkOutput, redactPii, scanInjection, wrapToolOutput } from "./safety";
 
 export type RunNext = { kind: "continue" } | { kind: "wait" } | { kind: "delay"; delayMs: number } | { kind: "done" };
 
@@ -25,6 +29,7 @@ export interface Call {
 interface RunRow {
   id: string; agent_id: string; status: string; input: any; messages: any[]; calls: Call[];
   steps_count: number; cost_usd: number; agent_snapshot: AgentSnapshot;
+  created_by: string; mode: "live" | "dry_run"; tainted: boolean; revisions: number;
 }
 
 const PREAMBLE = [
@@ -70,13 +75,22 @@ export async function failRun(clientId: string, runId: string, reason: string): 
   await logRunStep(clientId, runId, { kind: "system", status: "error", message: `Run failed: ${reason}` });
 }
 
-async function claim(clientId: string, runId: string): Promise<{ run: RunRow } | { locked: boolean }> {
+async function claim(clientId: string, runId: string): Promise<{ run: RunRow } | { locked: boolean } | { capacity: true }> {
   return withTenant(clientId, async (db) => {
+    // Serialize slot accounting per tenant so concurrent workers can't oversubscribe the plan.
+    await db.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`cap:${clientId}`]);
+    const limit = (await limitsFor(db, clientId)).concurrent_runs;
+    const executing = (await db.query<{ n: number }>(
+      `SELECT count(*)::int n FROM runs WHERE client_id=$1 AND status='RUNNING' AND locked_until > now() AND id <> $2`, [clientId, runId])).rows[0].n;
+    if (executing >= limit) {
+      const waiting = await db.query(`SELECT 1 FROM runs WHERE id=$1 AND client_id=$2 AND status IN ('QUEUED','RUNNING')`, [runId, clientId]);
+      if (waiting.rowCount) return { capacity: true as const };
+    }
     const r = await db.query<RunRow>(
       `UPDATE runs SET status = CASE WHEN status='QUEUED' THEN 'RUNNING' ELSE status END,
               started_at = coalesce(started_at, now()), locked_until = now() + interval '5 minutes'
         WHERE id=$1 AND client_id=$2 AND status IN ('QUEUED','RUNNING') AND (locked_until IS NULL OR locked_until < now())
-        RETURNING id, agent_id, status, input, messages, calls, steps_count, cost_usd::float, agent_snapshot`, [runId, clientId]);
+        RETURNING id, agent_id, status, input, messages, calls, steps_count, cost_usd::float, agent_snapshot, created_by, mode, tainted, revisions`, [runId, clientId]);
     if (r.rows[0]) return { run: r.rows[0] };
     const held = await db.query(`SELECT 1 FROM runs WHERE id=$1 AND client_id=$2 AND status IN ('QUEUED','RUNNING') AND locked_until >= now()`, [runId, clientId]);
     return { locked: !!held.rowCount };
@@ -91,6 +105,7 @@ const release = (clientId: string, runId: string) =>
 /** Advances a run by one unit of work. Safe to call repeatedly and concurrently (row claim + lock). */
 export async function advanceRun(clientId: string, runId: string): Promise<RunNext> {
   const c = await claim(clientId, runId);
+  if ("capacity" in c) return { kind: "delay", delayMs: 3_000 + Math.floor(Math.random() * 4_000) }; // plan concurrency reached: queue politely
   if (!("run" in c)) return c.locked ? { kind: "delay", delayMs: 5_000 } : { kind: "done" };
   try {
     return await step(clientId, c.run);
@@ -112,26 +127,37 @@ async function step(clientId: string, run: RunRow): Promise<RunNext> {
   if (!live) { await failRun(clientId, run.id, "agent was deleted"); return { kind: "done" }; }
   if (live.status === "paused") return pause(clientId, run, "agent is paused");
 
+  const halt = await haltState(clientId);
+  if (halt.halted) return pause(clientId, run, `kill switch is on${halt.reason ? ` (${halt.reason})` : ""}`);
+
   const access = await canRun(clientId);
   if (!access.canRun) return pause(clientId, run, access.reason);
 
+  const { rules, dayCaps } = await effectiveRules(clientId, run.agent_id);
+  const costCap = Math.min(agent.max_cost_usd, rules.max_run_usd ?? Infinity);
   if (run.steps_count >= agent.max_steps) { await failRun(clientId, run.id, `step limit of ${agent.max_steps} reached`); return { kind: "done" }; }
-  if (run.cost_usd >= agent.max_cost_usd) { await failRun(clientId, run.id, `cost limit of $${agent.max_cost_usd} reached`); return { kind: "done" }; }
+  if (run.cost_usd >= costCap) { await failRun(clientId, run.id, `cost limit of $${costCap} reached`); return { kind: "done" }; }
+
+  const cap = await getCapacity(clientId);
+  const tokenWhy = tokensBlocked(cap.limits, cap.usage);
+  if (tokenWhy) return pause(clientId, run, tokenWhy);
+  if (dayCaps.workspace !== undefined && (await daySpend(clientId)) >= dayCaps.workspace) return pause(clientId, run, `workspace daily spend limit of $${dayCaps.workspace} reached`);
+  if (dayCaps.agent !== undefined && (await daySpend(clientId, run.agent_id)) >= dayCaps.agent) return pause(clientId, run, `agent daily spend limit of $${dayCaps.agent} reached`);
 
   const tools = await loadTools(clientId, agent.tool_allowlist);
 
-  if (run.calls.length) return processCalls(clientId, run, tools);
+  if (run.calls.length) return processCalls(clientId, run, tools, rules);
 
   // Model turn
   const t0 = Date.now();
+  const messages = run.messages.length ? run.messages : [firstMessage(run.input)];
   const turn = await nextTurn({
     system: `${PREAMBLE}\n\n${agent.system_prompt}`.trim(),
     model: agent.model || MODEL,
     tools: [...tools.values()].map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema })),
-    messages: run.messages.length ? run.messages : [firstMessage(run.input)],
+    messages,
     runInput: run.input,
   });
-  const messages = run.messages.length ? run.messages : [firstMessage(run.input)];
   const cost = llmCostUsd(turn.usage.tokensIn, turn.usage.tokensOut);
   const stepId = await logRunStep(clientId, run.id, {
     kind: "llm", message: text(turn.content).slice(0, 500) || `Model requested ${turn.content.filter((b) => b.type === "tool_use").length} tool call(s)`,
@@ -144,18 +170,34 @@ async function step(clientId: string, run: RunRow): Promise<RunNext> {
 
   messages.push({ role: "assistant", content: turn.content });
   const uses = turn.content.filter((b) => b.type === "tool_use");
-  if (!uses.length) {
-    const result = text(turn.content);
-    await withTenant(clientId, (db) => db.query(
-      `UPDATE runs SET messages=$3, status='SUCCEEDED', result=$4, finished_at=now()
-        WHERE id=$1 AND client_id=$2 AND status NOT IN ('CANCELED','SUCCEEDED','FAILED')`, [run.id, clientId, JSON.stringify(messages), result]));
-    await recordBillableSafe({ clientId, kind: "task.run_succeeded", quantity: 1, ref: run.id, idempotencyKey: `task:run:${run.id}` });
-    await audit({ clientId, actor: { type: "agent", id: run.agent_id }, action: "run.succeeded", target: run.id });
-    return { kind: "done" };
-  }
+  if (!uses.length) return finish(clientId, run, messages, text(turn.content), rules);
+
   const calls: Call[] = uses.map((u) => ({ id: u.id, name: u.name, input: u.input, state: "todo" }));
   await save(clientId, run.id, { messages, calls });
   return { kind: "continue" };
+}
+
+/** Final answer: apply output rules (one revision allowed), redact, then mark the run done. */
+async function finish(clientId: string, run: RunRow, messages: any[], answer: string, rules: MergedRules): Promise<RunNext> {
+  const violations = checkOutput(answer, rules.output_rules);
+  if (violations.length) {
+    await logRunStep(clientId, run.id, { kind: "system", status: "blocked", message: `Answer rejected by output policy: ${violations.join("; ")}` });
+    if (run.revisions < 1) {
+      messages.push({ role: "user", content: `Your answer was rejected by policy: ${violations.join("; ")}. Revise it so it complies and reply again.` });
+      await withTenant(clientId, (db) => db.query(
+        `UPDATE runs SET messages=$3, revisions = revisions + 1 WHERE id=$1 AND client_id=$2 AND status NOT IN ('CANCELED','SUCCEEDED','FAILED')`, [run.id, clientId, JSON.stringify(messages)]));
+      return { kind: "continue" };
+    }
+    await failRun(clientId, run.id, `output rejected by policy: ${violations.join("; ")}`);
+    return { kind: "done" };
+  }
+  const result = rules.redact_pii ? redactPii(answer).text : answer;
+  await withTenant(clientId, (db) => db.query(
+    `UPDATE runs SET messages=$3, status='SUCCEEDED', result=$4, finished_at=now()
+      WHERE id=$1 AND client_id=$2 AND status NOT IN ('CANCELED','SUCCEEDED','FAILED')`, [run.id, clientId, JSON.stringify(messages), result]));
+  if (run.mode === "live") await recordBillableSafe({ clientId, kind: "task.run_succeeded", quantity: 1, ref: run.id, idempotencyKey: `task:run:${run.id}` });
+  await audit({ clientId, actor: { type: "agent", id: run.agent_id }, action: run.mode === "dry_run" ? "run.succeeded_dry" : "run.succeeded", target: run.id });
+  return { kind: "done" };
 }
 
 function firstMessage(input: any) {
@@ -169,34 +211,61 @@ async function approvalStatus(clientId: string, approvalId: string) {
     `SELECT status, decision_note FROM approval_requests WHERE id=$1 AND client_id=$2`, [approvalId, clientId])).rows[0]);
 }
 
-async function processCalls(clientId: string, run: RunRow, tools: Map<string, ToolSpec>): Promise<RunNext> {
+/** What goes back to the model (and into the log) for a tool result, after redaction and injection screening. */
+function present(rules: MergedRules, tool: string, output: unknown, ok: boolean) {
+  let raw = clip(JSON.stringify(output));
+  if (rules.redact_pii) raw = redactPii(raw).text;
+  const scan = rules.injection === "off" ? { flagged: false, hits: [] as string[] } : scanInjection(raw);
+  if (scan.flagged && rules.injection === "block") {
+    return { ok: false, text: wrapToolOutput(tool, "[output withheld: it looked like a prompt-injection attempt]", false), flagged: true, hits: scan.hits, logged: { withheld: true } as unknown };
+  }
+  return { ok, text: wrapToolOutput(tool, raw, scan.flagged), flagged: scan.flagged, hits: scan.hits, logged: (rules.redact_pii ? { text: raw } : output) as unknown };
+}
+
+async function processCalls(clientId: string, run: RunRow, tools: Map<string, ToolSpec>, rules: MergedRules): Promise<RunNext> {
   const agent = run.agent_snapshot;
   const ws = await withTenant(clientId, async (db) => (await db.query<{ autopilot_mode: boolean; medium_auto: boolean }>(
     `SELECT autopilot_mode, medium_auto FROM workspace_settings WHERE client_id=$1`, [clientId])).rows[0]) ?? { autopilot_mode: false, medium_auto: false };
   const policy = effectivePolicy(agent.autonomy, ws);
   const calls = run.calls;
-  const newApprovals: { id: string; tool: string; summary: string }[] = [];
+  const newApprovals: { id: string; tool: string; summary: string; reasons: string[] }[] = [];
+  const dry = run.mode === "dry_run";
+  const redactedInput = (v: unknown) => (rules.redact_pii ? (JSON.parse(redactPii(JSON.stringify(v ?? {})).text) as unknown) : v);
 
   const persist = () => save(clientId, run.id, { calls });
   const cancelled = async () => withTenant(clientId, async (db) => (await db.query<{ status: string }>(`SELECT status FROM runs WHERE id=$1 AND client_id=$2`, [run.id, clientId])).rows[0]?.status === "CANCELED");
 
   const execute = async (call: Call, spec: ToolSpec, approved: boolean) => {
     if (await cancelled()) return;
+    const t0 = Date.now();
+    // Dry run: reads execute for real; anything that could change the world is simulated.
+    if (dry && spec.tier !== "LOW") {
+      call.result = { ok: true, text: wrapToolOutput(call.name, JSON.stringify({ simulated: true, note: "dry run: this action was not performed", would_call: call.name, with_input: redactedInput(call.input) }), false) };
+      call.state = "done";
+      await persist();
+      await logRunStep(clientId, run.id, { kind: "tool", tool: call.name, tier: spec.tier, message: `(dry run) ${summarizeCall(call.name, redactedInput(call.input))} — simulated`, input: redactedInput(call.input), output: { simulated: true } });
+      return;
+    }
     call.state = "running";
     await persist();
-    const t0 = Date.now();
     let out;
     try { out = await executeTool(clientId, spec, call.input); }
     catch (e) { out = { ok: false, output: { error: (e as Error).message } }; }
-    call.result = { ok: out.ok, text: clip(JSON.stringify(out.output)) };
+    const p = present(rules, call.name, out.output, out.ok);
+    call.result = { ok: p.ok, text: p.text };
     call.state = "done";
     await persist();
     await logRunStep(clientId, run.id, {
-      kind: "tool", tool: call.name, tier: spec.tier, status: out.ok ? "ok" : "error",
-      message: `${summarizeCall(call.name, call.input)}${approved ? " (approved)" : ""}${out.ok ? "" : " — failed"}`,
-      input: call.input, output: out.output, latencyMs: Date.now() - t0,
+      kind: "tool", tool: call.name, tier: spec.tier, status: p.ok ? "ok" : "error",
+      message: `${summarizeCall(call.name, redactedInput(call.input))}${approved ? " (approved)" : ""}${p.ok ? "" : " — failed"}`,
+      input: redactedInput(call.input), output: p.logged, latencyMs: Date.now() - t0,
     });
-    if (out.ok && agent.outcome_tools.includes(call.name)) {
+    if (p.flagged) {
+      run.tainted = true;
+      await withTenant(clientId, (db) => db.query(`UPDATE runs SET tainted=true WHERE id=$1 AND client_id=$2`, [run.id, clientId]));
+      await logRunStep(clientId, run.id, { kind: "system", status: "blocked", tool: call.name, message: `Possible prompt injection in the output of ${call.name}${rules.injection === "block" ? " (withheld)" : " (flagged); later risky actions now need approval"}`, output: { hits: p.hits } });
+    }
+    if (out.ok && p.ok && agent.outcome_tools.includes(call.name) && run.mode === "live") {
       await recordBillableSafe({ clientId, kind: "outcome.tool_success", quantity: 1, ref: run.id, idempotencyKey: `outcome:tool:${run.id}:${call.id}` });
     }
   };
@@ -208,6 +277,9 @@ async function processCalls(clientId: string, run: RunRow, tools: Map<string, To
     const spec = tools.get(call.name);
     if (!spec) { failCall(call, `Tool "${call.name}" is not available to this agent.`); await persist(); continue; }
 
+    // The kill switch also stops work between calls of an in-flight turn.
+    if (spec.tier !== "LOW" && (await haltState(clientId)).halted) return pause(clientId, run, "kill switch is on");
+
     if (call.state === "running") {
       // A previous attempt died mid-call. Re-running a side-effecting tool could duplicate it.
       if (spec.tier === "LOW") { await execute(call, spec, false); continue; }
@@ -215,31 +287,49 @@ async function processCalls(clientId: string, run: RunRow, tools: Map<string, To
       await persist(); continue;
     }
 
+    let approved = false;
     if (call.state === "awaiting") {
       const a = call.approval_id ? await approvalStatus(clientId, call.approval_id) : undefined;
       if (!a || a.status === "pending") continue;
-      if (a.status === "approved") { await execute(call, spec, true); continue; }
-      failCall(call, a.status === "rejected" ? `Rejected by a human reviewer${a.decision_note ? `: ${a.decision_note}` : ""}. Do not retry this action.` : "The approval request expired without a decision.");
-      await persist(); continue;
+      if (a.status !== "approved") {
+        failCall(call, a.status === "rejected" ? `Rejected by a human reviewer${a.decision_note ? `: ${a.decision_note}` : ""}. Do not retry this action.` : "The approval request expired without a decision.");
+        await persist(); continue;
+      }
+      approved = true;
+    } else {
+      const problems = schemaProblems(spec, call.input);
+      if (problems.length) { failCall(call, `Invalid input: ${problems.slice(0, 3).join("; ")}`); await persist(); continue; }
     }
 
-    // state === "todo"
-    const problems = schemaProblems(spec, call.input);
-    if (problems.length) { failCall(call, `Invalid input: ${problems.slice(0, 3).join("; ")}`); await persist(); continue; }
-    if (decide(spec.tier, policy) === "needs_approval") {
-      const summary = summarizeCall(call.name, call.input);
-      const appr = await withTenant(clientId, (db) => db.query<{ id: string }>(
-        `INSERT INTO approval_requests (client_id, run_id, call_id, tool, risk_tier, summary, payload, expires_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7, now() + ($8 || ' hours')::interval)
-         ON CONFLICT (run_id, call_id) DO UPDATE SET summary = approval_requests.summary
-         RETURNING id`, [clientId, run.id, call.id, call.name, spec.tier, summary, JSON.stringify({ tool: call.name, input: call.input }), String(APPROVAL_TTL_H())]));
-      call.state = "awaiting"; call.approval_id = appr.rows[0].id;
+    // Policy decision. Re-checked at execution, so a later `deny` or rate limit still beats an old approval.
+    const rule = rules.tools[call.name];
+    const usage = rule?.max_per_run !== undefined || rule?.max_per_day !== undefined ? await toolUsage(clientId, run.id, call.name) : { toolRun: 0, toolDay: 0 };
+    const decision = evaluateToolCall({
+      tool: call.name, tier: spec.tier, rules, baseGate: decide(spec.tier, policy), approved, tainted: run.tainted, dryRun: dry, now: new Date(), usage,
+    });
+
+    if (decision.effect === "deny") {
+      failCall(call, `Denied by policy: ${decision.reasons.join("; ")}.`);
       await persist();
-      newApprovals.push({ id: call.approval_id, tool: call.name, summary });
-      await logRunStep(clientId, run.id, { kind: "approval", tool: call.name, tier: spec.tier, status: "blocked", message: `${summary} — waiting for approval`, input: call.input });
+      await logRunStep(clientId, run.id, { kind: "approval", tool: call.name, tier: spec.tier, status: "blocked", message: `${summarizeCall(call.name, redactedInput(call.input))} — denied by policy: ${decision.reasons.join("; ")}`, input: redactedInput(call.input), output: { decision } });
       continue;
     }
-    await execute(call, spec, false);
+    if (decision.effect === "needs_approval") {
+      const summary = summarizeCall(call.name, redactedInput(call.input));
+      const ttl = decision.ttlHours ?? APPROVAL_TTL_H();
+      const appr = await withTenant(clientId, (db) => db.query<{ id: string }>(
+        `INSERT INTO approval_requests (client_id, run_id, call_id, tool, risk_tier, summary, payload, expires_at, required_role, reasons, escalate_at, requested_by, no_self_approval)
+         VALUES ($1,$2,$3,$4,$5,$6,$7, now() + ($8 || ' hours')::interval, $9, $10, CASE WHEN $11::int IS NULL THEN NULL ELSE now() + ($11 || ' hours')::interval END, $12, $13)
+         ON CONFLICT (run_id, call_id) DO UPDATE SET summary = approval_requests.summary
+         RETURNING id`, [clientId, run.id, call.id, call.name, spec.tier, summary, JSON.stringify({ tool: call.name, input: redactedInput(call.input) }),
+          String(ttl), decision.requiredRole, decision.reasons, decision.escalateAfterHours ?? null, run.created_by, rules.approvals.no_self_approval]));
+      call.state = "awaiting"; call.approval_id = appr.rows[0].id;
+      await persist();
+      newApprovals.push({ id: call.approval_id, tool: call.name, summary, reasons: decision.reasons });
+      await logRunStep(clientId, run.id, { kind: "approval", tool: call.name, tier: spec.tier, status: "blocked", message: `${summary} — waiting for ${decision.requiredRole} approval: ${decision.reasons.join("; ")}`, input: redactedInput(call.input), output: { decision } });
+      continue;
+    }
+    await execute(call, spec, approved);
   }
 
   if (await cancelled()) return { kind: "done" };
@@ -264,10 +354,11 @@ async function processCalls(clientId: string, run: RunRow, tools: Map<string, To
 
 export async function startRun(i: {
   clientId: string; agentId: string; instruction: string; data?: unknown; mockScript?: unknown[];
-  actor: { type: "user" | "api_key" | "system"; id: string }; idempotencyKey?: string;
+  actor: { type: "user" | "api_key" | "system"; id: string }; idempotencyKey?: string; dryRun?: boolean;
 }): Promise<{ runId: string; created: boolean }> {
   const { assertCanRun } = await import("../billing/entitlements");
   await assertCanRun(i.clientId);
+  await assertCanStartRun(i.clientId, !!i.dryRun);
   const instruction = i.instruction.trim();
   if (instruction.length < 3) throw new Error("Describe the task.");
   const out = await withTenant(i.clientId, async (db) => {
@@ -278,11 +369,11 @@ export async function startRun(i: {
     const { status: _s, ...snap } = a;
     const input = { instruction, ...(i.data !== undefined ? { data: i.data } : {}), ...(i.mockScript ? { mock_script: i.mockScript } : {}) };
     const r = await db.query<{ id: string; inserted: boolean }>(
-      `INSERT INTO runs (client_id, agent_id, agent_snapshot, input, idempotency_key, created_by_type, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)
+      `INSERT INTO runs (client_id, agent_id, agent_snapshot, input, idempotency_key, created_by_type, created_by, mode)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
        ON CONFLICT (client_id, idempotency_key) DO UPDATE SET idempotency_key = runs.idempotency_key
        RETURNING id, (xmax = 0) AS inserted`,
-      [i.clientId, i.agentId, JSON.stringify(snap), JSON.stringify(input), i.idempotencyKey ?? null, i.actor.type, i.actor.id]);
+      [i.clientId, i.agentId, JSON.stringify(snap), JSON.stringify(input), i.idempotencyKey ?? null, i.actor.type, i.actor.id, i.dryRun ? "dry_run" : "live"]);
     return { runId: r.rows[0].id, created: r.rows[0].inserted };
   });
   if (out.created) {

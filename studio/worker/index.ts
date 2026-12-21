@@ -2,7 +2,7 @@
 import { Worker } from "bullmq";
 import { reportUsage } from "../lib/billing/report";
 import { advanceRun, failRun } from "../lib/runtime/engine";
-import { expireApprovals } from "../lib/runtime/approvals";
+import { sweepApprovals } from "../lib/runtime/approvals";
 import { enqueueRun, RUN_QUEUE } from "../lib/runtime/queue";
 import { advanceGoal } from "../lib/goals/orchestrator";
 import { publishPost } from "../lib/goals/publisher";
@@ -62,7 +62,7 @@ runs.on("failed", (job, err) => {
     failRun(clientId, runId, `worker error: ${err.message}`.slice(0, 300)).catch(() => undefined);
   }
 });
-const sweeper = setInterval(() => { expireApprovals().catch((e) => console.error("[runtime] expire error", e.message)); }, 60_000);
+const sweeper = setInterval(() => { sweepApprovals().catch((e) => console.error("[runtime] expire error", e.message)); }, 60_000);
 
 for (const w of [orch, pub, runs]) {
   w.on("failed", (job, err) => console.error(`[worker:${w.name}] job ${job?.id} failed (attempt ${job?.attemptsMade}): ${err.message}`));

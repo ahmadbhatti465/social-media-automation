@@ -50,8 +50,8 @@ test("runtime: tools, approvals, limits, resume, billing, isolation", { skip: pr
   assert.ok((await steps(s1.runId)).some((s) => s.kind === "tool" && /current_time/.test(s.message)), "LOW tool ran without approval");
   assert.ok(!(await steps(s1.runId)).some((s) => s.kind === "tool" && /send_email/.test(s.message)), "HIGH tool has NOT run");
 
-  assert.equal(await decideApproval(C, pending[0].id, { id: U }, "approved", "looks fine"), true);
-  assert.equal(await decideApproval(C, pending[0].id, { id: U }, "rejected", ""), false, "a decision is final");
+  assert.equal(await decideApproval(C, pending[0].id, { id: U, role: "owner" }, "approved", "looks fine"), null);
+  assert.equal(await decideApproval(C, pending[0].id, { id: U, role: "owner" }, "rejected", ""), "That request was already decided or has expired.", "a decision is final");
   assert.equal(await drive(s1.runId), "done");
   const r1 = await run(s1.runId);
   assert.equal(r1.status, "SUCCEEDED");
@@ -63,7 +63,7 @@ test("runtime: tools, approvals, limits, resume, billing, isolation", { skip: pr
   const s2 = await startRun({ clientId: C, agentId, instruction: "Email the lead again", actor: { type: "user", id: U }, mockScript: [{ tool: "send_email", input: mail }] });
   assert.equal(await drive(s2.runId), "wait");
   const p2 = (await listPendingApprovals(C))[0];
-  await decideApproval(C, p2.id, { id: U }, "rejected", "not now");
+  await decideApproval(C, p2.id, { id: U, role: "owner" }, "rejected", "not now");
   assert.equal(await drive(s2.runId), "done");
   assert.equal((await run(s2.runId)).status, "SUCCEEDED");
   assert.ok(!(await steps(s2.runId)).some((s) => s.kind === "tool" && /send_email/.test(s.message)), "rejected tool never ran");
@@ -98,7 +98,7 @@ test("runtime: tools, approvals, limits, resume, billing, isolation", { skip: pr
   const s7 = await startRun({ clientId: C, agentId: auto, instruction: "Send it", actor: { type: "user", id: U }, mockScript: [{ tool: "send_email", input: mail }] });
   await drive(s7.runId); // waits for approval (autopilot is off again)
   const [appr] = (await listPendingApprovals(C)).filter((x) => x.run_id === s7.runId);
-  await decideApproval(C, appr.id, { id: U }, "approved", "");
+  await decideApproval(C, appr.id, { id: U, role: "owner" }, "approved", "");
   await withTenant(C, (db) => db.query(
     `UPDATE runs SET calls = (SELECT jsonb_agg(jsonb_set(c, '{state}', '"running"')) FROM jsonb_array_elements(calls) c) WHERE id=$1`, [s7.runId]));
   assert.equal(await drive(s7.runId), "done");

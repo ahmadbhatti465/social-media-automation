@@ -1,4 +1,5 @@
 import { canRun } from "../billing/entitlements";
+import { haltState } from "../runtime/capacity";
 import { meterGoalCompletion } from "../billing/events";
 import { withTenant } from "../tenant";
 import { transition, type GoalStatus } from "./state";
@@ -66,6 +67,13 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
   const goal = await loadGoal(clientId, goalId);
   if (goal.status === "COMPLETED" || goal.status === "FAILED") return { kind: "done" };
 
+  const halt = await haltState(clientId);
+  if (halt.halted) {
+    const msg = `Paused: kill switch is on${halt.reason ? ` (${halt.reason})` : ""}`;
+    const last = await withTenant(clientId, async (db) => (await db.query<{ message: string }>(`SELECT message FROM agent_steps WHERE goal_id=$1 ORDER BY seq DESC LIMIT 1`, [goalId])).rows[0]?.message);
+    if (last !== msg) await logStep({ clientId, goalId, role: "system", message: msg, status: "blocked" });
+    return { kind: "monitor", delayMs: 15 * 60_000 };
+  }
   const access = await canRun(clientId);
   if (!access.canRun) {
     // Pause (don't fail) so work resumes once billing is fixed; log once per reason.

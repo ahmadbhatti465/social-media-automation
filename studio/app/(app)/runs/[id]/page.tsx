@@ -18,8 +18,8 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const user = await requireUser();
   const client = await resolveClient(user);
   const data = await withTenant(client.id, async (db) => {
-    const run = (await db.query<{ id: string; agent_id: string; status: string; input: { instruction?: string }; result: string; error: string; cost_usd: number; steps_count: number; created_at: string; agent_snapshot: { name: string; version: number; autonomy: string } }>(
-      `SELECT id, agent_id, status, input, result, error, cost_usd::float, steps_count, created_at, agent_snapshot FROM runs WHERE id=$1 AND client_id=$2`, [id, client.id])).rows[0];
+    const run = (await db.query<{ id: string; agent_id: string; status: string; input: { instruction?: string }; result: string; error: string; cost_usd: number; steps_count: number; created_at: string; agent_snapshot: { name: string; version: number; autonomy: string }; mode: string; tainted: boolean }>(
+      `SELECT id, agent_id, status, input, result, error, cost_usd::float, steps_count, created_at, agent_snapshot, mode, tainted FROM runs WHERE id=$1 AND client_id=$2`, [id, client.id])).rows[0];
     if (!run) return null;
     const steps = (await db.query<{ seq: string; kind: string; tool: string; risk_tier: string; status: string; message: string; cost_usd: number; created_at: string }>(
       `SELECT seq, kind, tool, risk_tier, status, message, cost_usd::float, created_at FROM run_steps WHERE run_id=$1 ORDER BY seq`, [id])).rows;
@@ -40,6 +40,8 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           <p><Link href={`/agents/${run.agent_id}`}>{run.agent_snapshot.name}</Link> v{run.agent_snapshot.version} · {run.agent_snapshot.autonomy} · {run.steps_count} steps · ${run.cost_usd.toFixed(3)} · started {fmtTime(run.created_at)}</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
+          {run.mode === "dry_run" ? <span className="badge badge-accent">dry run</span> : null}
+          {run.tainted ? <span className="badge badge-warn" title="Read content that looked like a prompt injection; risky actions need approval">injection flagged</span> : null}
           <span className="badge">{run.status.replace("_", " ").toLowerCase()}</span>
           {active && can(user.role, "run_agents") ? <form action={cancelRunAction}><input type="hidden" name="id" value={id} /><button className="btn btn-ghost" type="submit">Cancel run</button></form> : null}
         </div>

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 
 import { audit } from "./audit";
+import { assertSeatAvailable } from "./runtime/capacity";
 import { tx } from "./db";
 import { sendEmail } from "./email";
 import { hashPassword, validatePassword } from "./password";
@@ -43,6 +44,7 @@ export async function createInvite(input: {
   if (!assignableRoles(input.actorRole).includes(input.role as RoleName)) {
     throw new Error("You cannot grant that role.");
   }
+  await assertSeatAvailable(input.clientId);
   const { token, hash } = newInviteToken();
   await tx(async (db) => {
     await setTenant(db, input.clientId);

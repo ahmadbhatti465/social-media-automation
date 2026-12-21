@@ -47,6 +47,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
             <form action={startRunAction} className="card-pad stack">
               <input type="hidden" name="agent_id" value={id} />
               <textarea className="input" name="instruction" rows={4} required minLength={3} maxLength={10000} placeholder="What should this agent do?" />
+              <label className="tiny"><input type="checkbox" name="dry_run" /> Dry run — read for real, but simulate anything that changes something (no approvals, not billed as a task)</label>
               <button className="btn" type="submit" disabled={agent.status !== "active"}>Start run</button>
               {agent.status !== "active" ? <p className="tiny faint">Agent is paused.</p> : null}
             </form>

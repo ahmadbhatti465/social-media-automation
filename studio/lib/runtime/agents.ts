@@ -5,6 +5,7 @@ import { encryptSecret, CURRENT_KEY_VERSION } from "../crypto";
 import { withTenant } from "../tenant";
 import { BUILTIN_TOOL_NAMES } from "./tools";
 import { assertSafeUrl } from "./safe-http";
+import { assertCanCreateAgent } from "./capacity";
 import { templateById } from "./templates";
 
 export interface AgentRow {
@@ -50,6 +51,7 @@ export async function createAgent(clientId: string, userId: string, raw: unknown
   const tpl = templateById(templateId);
   if (!tpl || tpl.workflowHref) throw new Error("That template can't be created as an agent.");
   await checkTools(clientId, input);
+  await assertCanCreateAgent(clientId);
   const id = await withTenant(clientId, async (db) => {
     try {
       return (await db.query<{ id: string }>(
