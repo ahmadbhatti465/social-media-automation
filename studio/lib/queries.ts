@@ -21,7 +21,7 @@ export async function resolveClient(
   requestedId?: string | null,
 ): Promise<Client> {
   if (user.client_id) {
-    // Workspace users are always pinned to their own tenant — never to a
+    // Workspace users are always pinned to their own tenant â€” never to a
     // caller-supplied id or the "first client" fallback.
     const c = await one<Client>(`SELECT * FROM clients WHERE id = $1`, [user.client_id]);
     if (c) return c;
