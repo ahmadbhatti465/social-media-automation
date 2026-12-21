@@ -10,6 +10,9 @@ export const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
 const PRICE_IN = Number(process.env.LLM_PRICE_IN_PER_MTOK ?? 3);
 const PRICE_OUT = Number(process.env.LLM_PRICE_OUT_PER_MTOK ?? 15);
 
+/** Estimated USD for a token count at the configured per-MTok prices. */
+export const llmCostUsd = (tokensIn: number, tokensOut: number) => (tokensIn * PRICE_IN + tokensOut * PRICE_OUT) / 1e6;
+
 export interface LlmUsage {
   tokensIn: number;
   tokensOut: number;

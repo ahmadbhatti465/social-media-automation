@@ -2,8 +2,10 @@
 
 export const EVENT_KINDS = [
   "task.goal_completed",
+  "task.run_succeeded",
   "outcome.post_published",
   "outcome.lead",
+  "outcome.tool_success",
   "usage.kilotoken",
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];

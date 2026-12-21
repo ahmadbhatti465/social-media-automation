@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { initials } from "@/lib/format";
 import { pendingApprovalCount, resolveClient } from "@/lib/queries";
 
+import { listPendingApprovals } from "@/lib/runtime/approvals";
 import { Nav, type NavItem } from "./nav";
 import QueryToasts from "../query-toasts";
 import { Sidebar } from "./components/sidebar";
@@ -14,10 +15,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const user = await requireUser();
   const client = await resolveClient(user);
   const pending = await pendingApprovalCount(client.id);
+  const runtimePending = (await listPendingApprovals(client.id).catch(() => [])).length;
 
   const items: NavItem[] = [
     { href: "/", label: "Overview", icon: "overview" },
     { href: "/command-center", label: "Command Center", icon: "zap" },
+    { href: "/agents", label: "Agents", icon: "sparkles" },
+    { href: "/inbox", label: "Inbox", icon: "check", count: runtimePending },
     { href: "/approvals", label: "Approvals", icon: "approvals", count: pending },
     { href: "/listings", label: "Listings", icon: "listings" },
     { href: "/leads", label: "Leads", icon: "leads" },

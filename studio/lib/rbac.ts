@@ -25,7 +25,9 @@ export type Action =
   | "manage_keys"
   | "manage_members"
   | "manage_billing"
-  | "view_audit";
+  | "view_audit"
+  | "manage_agents"
+  | "run_agents";
 
 const MIN_ROLE: Record<Action, RoleName> = {
   view: "viewer",
@@ -37,6 +39,8 @@ const MIN_ROLE: Record<Action, RoleName> = {
   manage_members: "admin",
   view_audit: "admin",
   manage_billing: "owner",
+  manage_agents: "admin",
+  run_agents: "editor",
 };
 
 export function roleRank(role: string | null | undefined): number {

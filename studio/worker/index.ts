@@ -1,6 +1,9 @@
 /** Long-running agent worker: `npm run worker`. HTTP never runs agent steps; it only enqueues. */
 import { Worker } from "bullmq";
 import { reportUsage } from "../lib/billing/report";
+import { advanceRun, failRun } from "../lib/runtime/engine";
+import { expireApprovals } from "../lib/runtime/approvals";
+import { enqueueRun, RUN_QUEUE } from "../lib/runtime/queue";
 import { advanceGoal } from "../lib/goals/orchestrator";
 import { publishPost } from "../lib/goals/publisher";
 import { enqueueAdvance, enqueuePublish, redisConnection, ORCH_QUEUE, PUBLISH_QUEUE } from "../lib/goals/queue";
@@ -41,7 +44,27 @@ const pub = new Worker(
   { connection, concurrency: Number(process.env.PUBLISH_CONCURRENCY ?? 2) },
 );
 
-for (const w of [orch, pub]) {
+// Generic agent runs: one job = one unit of work; the engine says what happens next.
+const runs = new Worker(
+  RUN_QUEUE,
+  async (job) => {
+    const { clientId, runId } = job.data as { clientId: string; runId: string };
+    const next = await advanceRun(clientId, runId);
+    if (next.kind === "continue") return enqueueRun(clientId, runId);
+    if (next.kind === "delay") return enqueueRun(clientId, runId, { delayMs: next.delayMs });
+  },
+  { connection, concurrency: Number(process.env.RUN_CONCURRENCY ?? 4) },
+);
+runs.on("failed", (job, err) => {
+  // Only a job that has exhausted its retries fails the run; earlier attempts are retried by BullMQ.
+  if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
+    const { clientId, runId } = job.data as { clientId: string; runId: string };
+    failRun(clientId, runId, `worker error: ${err.message}`.slice(0, 300)).catch(() => undefined);
+  }
+});
+const sweeper = setInterval(() => { expireApprovals().catch((e) => console.error("[runtime] expire error", e.message)); }, 60_000);
+
+for (const w of [orch, pub, runs]) {
   w.on("failed", (job, err) => console.error(`[worker:${w.name}] job ${job?.id} failed (attempt ${job?.attemptsMade}): ${err.message}`));
   w.on("error", (err) => console.error(`[worker:${w.name}] ${err.message}`));
 }
@@ -50,6 +73,6 @@ const reporter = setInterval(() => {
   reportUsage().then((r) => { if (r.sent || r.failed) console.info(`[billing] usage report sent=${r.sent} failed=${r.failed}`); }).catch((e) => console.error("[billing] report error", e.message));
 }, Number(process.env.BILLING_REPORT_INTERVAL_MS ?? 5 * 60_000));
 console.info("[worker] started");
-const stop = async () => { clearInterval(reporter); await Promise.all([orch.close(), pub.close()]); process.exit(0); };
+const stop = async () => { clearInterval(reporter); clearInterval(sweeper); await Promise.all([orch.close(), pub.close(), runs.close()]); process.exit(0); };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
