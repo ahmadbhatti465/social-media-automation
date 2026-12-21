@@ -9,6 +9,9 @@ import { gate, type RiskTier, type WorkspacePolicy } from "./risk";
 import { logStep, timed, type Role } from "./steps";
 import { limitFor } from "./platforms";
 import { RateLimitedError, withRetry } from "./retry";
+import { adapterFor } from "../platforms";
+import { getConnection } from "../platforms/connections";
+import { PlatformError } from "../platforms/types";
 
 export interface ToolCtx {
   clientId: string;
@@ -97,6 +100,12 @@ export const TOOLS = {
     }),
     describe: (i) => `Publishing to ${i.platform}`,
     async run(ctx, i) {
+      // Native connection (OAuth) wins; Postiz remains the fallback for platforms not connected natively.
+      const conn = await getConnection(ctx.clientId, i.platform);
+      if (conn) {
+        const r = await adapterFor(i.platform)!.publish(conn, { text: i.content, mediaUrl: i.mediaUrls[0], idempotencyKey: i.idempotencyKey });
+        return { output: { externalId: r.externalId, mode: "native", warnings: r.warnings } };
+      }
       const integrationId = await withTenant(ctx.clientId, async (db) => {
         const { rows } = await db.query<{ postiz_integration_id: string }>(
           `SELECT postiz_integration_id FROM social_accounts WHERE client_id=$1 AND platform=$2 LIMIT 1`,
@@ -115,27 +124,46 @@ export const TOOLS = {
         throw e;
       }
     },
-  } satisfies ToolDef<any, { externalId: string; mode: string }>,
+  } satisfies ToolDef<any, { externalId: string; mode: string; warnings?: string[] }>,
 
   fetch_post_metrics: {
     tier: "LOW",
-    schema: z.object({ postId: z.string().uuid(), externalId: z.string() }),
-    describe: () => `Polling engagement metrics`,
-    async run(_ctx, i) {
-      if (!POSTIZ_MOCK) throw new Error("live metrics ingestion is not connected yet (Postiz analytics adapter pending)");
+    schema: z.object({ postId: z.string().uuid(), platform: Platform, externalId: z.string() }),
+    describe: (i) => `Polling ${i.platform} engagement metrics`,
+    async run(ctx, i) {
+      const conn = await getConnection(ctx.clientId, i.platform);
+      if (conn) {
+        const m = await adapterFor(i.platform)!.metrics(conn, i.externalId);
+        return { output: { ...m, leads: 0 } }; // leads are not reported by platforms; attribute them via your CRM
+      }
+      if (!POSTIZ_MOCK) throw new Error(`no native ${i.platform} connection — connect the account to read metrics`);
       const n = parseInt(i.postId.slice(0, 4), 16);
-      return { output: { impressions: 800 + (n % 400), reach: 600 + (n % 300), clicks: 20 + (n % 40), engagements: 50 + (n % 80), leads: n % 5 } };
+      return { output: { impressions: 800 + (n % 400), reach: 600 + (n % 300), clicks: 20 + (n % 40), engagements: 50 + (n % 80), leads: n % 5, partial: [] as string[] } };
     },
-  } satisfies ToolDef<{ postId: string; externalId: string }, unknown>,
+  } satisfies ToolDef<{ postId: string; platform: string; externalId: string }, unknown>,
+
+  list_comments: {
+    tier: "LOW",
+    schema: z.object({ platform: Platform, externalId: z.string() }),
+    describe: (i) => `Reading ${i.platform} comments`,
+    async run(ctx, i) {
+      const conn = await getConnection(ctx.clientId, i.platform);
+      if (!conn) throw new PlatformError(`no native ${i.platform} connection`);
+      return { output: { accountRef: conn.accountRef, comments: await adapterFor(i.platform)!.listComments(conn, i.externalId) } };
+    },
+  } satisfies ToolDef<{ platform: string; externalId: string }, unknown>,
 
   reply_to_comment: {
     tier: "MEDIUM",
-    schema: z.object({ platform: Platform, commentId: z.string(), text: z.string().max(1000) }),
-    describe: (i) => `Replying to comment on ${i.platform}`,
-    async run() {
-      throw new Error("comment replies are not connected yet (needs native platform API adapter)");
+    schema: z.object({ platform: Platform, externalPostId: z.string(), commentId: z.string(), text: z.string().min(1).max(1000) }),
+    describe: (i) => `Replying to a comment on ${i.platform}`,
+    async run(ctx, i) {
+      const conn = await getConnection(ctx.clientId, i.platform);
+      if (!conn) throw new PlatformError(`no native ${i.platform} connection — connect the account to reply`);
+      const r = await adapterFor(i.platform)!.reply(conn, i.externalPostId, i.commentId, i.text);
+      return { output: { replyId: r.id } };
     },
-  } satisfies ToolDef<{ platform: string; commentId: string; text: string }, unknown>,
+  } satisfies ToolDef<{ platform: string; externalPostId: string; commentId: string; text: string }, unknown>,
 } as const;
 
 export type ToolName = keyof typeof TOOLS;

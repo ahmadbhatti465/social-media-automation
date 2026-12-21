@@ -6,6 +6,9 @@ import { planCampaign, type Blueprint } from "../agents/strategist";
 import { critique } from "../agents/critic";
 import { idempotencyKey } from "../agents/retry";
 import { goalCost } from "./cost";
+import { retrieve } from "../memory";
+import { getConnection } from "../platforms/connections";
+import { engageComments } from "./engage";
 
 export interface GoalRow {
   id: string; client_id: string; objective: string; audience: string; platforms: string[];
@@ -31,22 +34,19 @@ async function loadGoal(clientId: string, goalId: string): Promise<GoalRow> {
 
 async function policyFor(clientId: string, goal: GoalRow) {
   const s = await withTenant(clientId, async (db) => {
-    const { rows } = await db.query(`SELECT autopilot_mode, medium_auto FROM workspace_settings WHERE client_id=$1`, [clientId]);
-    return rows[0] as { autopilot_mode: boolean; medium_auto: boolean } | undefined;
+    const { rows } = await db.query(`SELECT autopilot_mode, medium_auto, auto_reply_enabled FROM workspace_settings WHERE client_id=$1`, [clientId]);
+    return rows[0] as { autopilot_mode: boolean; medium_auto: boolean; auto_reply_enabled: boolean } | undefined;
   });
   // Autopilot is a workspace opt-in; the goal snapshot can only narrow it, never widen it.
-  return { autopilot: !!(s?.autopilot_mode && goal.autopilot), mediumAuto: !!s?.medium_auto };
+  return { autopilot: !!(s?.autopilot_mode && goal.autopilot), mediumAuto: !!s?.medium_auto, autoReply: !!s?.auto_reply_enabled };
 }
 
-async function brandContext(clientId: string): Promise<{ lines: string[]; banned: string[]; tone: string }> {
+/** Always-on brand rules: banned words and the latest tone note. Topical memories come from retrieve(). */
+async function brandContext(clientId: string): Promise<{ banned: string[]; tone: string }> {
   return withTenant(clientId, async (db) => {
     const { rows } = await db.query<{ kind: string; text: string }>(
-      `SELECT kind, text FROM brand_memory WHERE client_id=$1 ORDER BY created_at DESC LIMIT 40`, [clientId]);
-    return {
-      lines: rows.filter((r) => r.kind !== "banned_word").map((r) => `${r.kind}: ${r.text}`),
-      banned: rows.filter((r) => r.kind === "banned_word").map((r) => r.text),
-      tone: rows.find((r) => r.kind === "tone")?.text ?? "",
-    };
+      `SELECT kind, text FROM brand_memory WHERE client_id=$1 AND kind IN ('banned_word','tone') ORDER BY created_at DESC LIMIT 200`, [clientId]);
+    return { banned: rows.filter((r) => r.kind === "banned_word").map((r) => r.text), tone: rows.find((r) => r.kind === "tone")?.text ?? "" };
   });
 }
 
@@ -84,7 +84,9 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
       }
 
       case "PLANNING_CONTENT": {
-        const mem = await brandContext(clientId);
+        const recalled = await retrieve(clientId, `${goal.objective}\n${goal.audience}`, { k: 12 });
+        if (recalled.degraded) await logStep({ ...ctx("strategist"), message: `Brand memory: ${recalled.degraded}` });
+        const mem = { lines: recalled.items.map((m) => `${m.kind}: ${m.text}`) };
         const days = Math.max(1, Math.min(60, Math.ceil(((goal.ends_at?.getTime() ?? Date.now() + 7 * 864e5) - Date.now()) / 864e5)));
         const { value, usage } = await planCampaign({ objective: goal.objective, audience: goal.audience, platforms: goal.platforms, days, voice: goal.voice_json, research: goal.research, brandContext: mem.lines });
         // Never let the planner invent platforms the user did not choose.
@@ -105,13 +107,16 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
         for (const bpPost of bp.posts) {
           if (seen.has(`${bpPost.platform}|${bpPost.hook}`)) continue;
           const postId = newPostId();
+          const recalled = await retrieve(clientId, `${bpPost.hook}\n${bpPost.angle}\n${goal.objective}`, { k: 8 });
+          const memLines = recalled.items.map((m) => `${m.kind}: ${m.text}`);
+          await logStep({ ...ctx("creator"), message: `Recalled ${recalled.items.length} brand memories for ${bpPost.platform} post${recalled.degraded ? ` (${recalled.degraded})` : ""}` });
           let draft = { body: "", hashtags: [] as string[], mediaPrompt: "" };
           let verdict = { passed: false, issues: [] as string[] };
           let notes: string[] = [];
           for (let round = 0; round < 3 && !verdict.passed; round++) { // draft + up to 2 revisions
             draft = await callTool(ctx("creator"), "draft_platform_post", {
               platform: bpPost.platform, angle: bpPost.angle, hook: bpPost.hook, objective: goal.objective,
-              brandContext: mem.lines.slice(0, 15), voice: JSON.stringify(goal.voice_json), revisionNotes: notes,
+              brandContext: memLines, voice: JSON.stringify(goal.voice_json), revisionNotes: notes,
             });
             const text = [draft.body, draft.hashtags.join(" ")].join("\n").trim();
             const bannedFromVoice = Array.isArray((goal.voice_json as any)?.banned) ? ((goal.voice_json as any).banned as string[]) : [];
@@ -170,21 +175,31 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
 }
 
 async function monitorStep(clientId: string, goalId: string, goal: GoalRow, ctx: any): Promise<Next> {
-  const posts = await withTenant(clientId, async (db) => (await db.query<{ id: string; external_post_id: string }>(
-    `SELECT id, external_post_id FROM campaign_posts WHERE goal_id=$1 AND publish_status='published'`, [goalId])).rows);
+  const posts = await withTenant(clientId, async (db) => (await db.query<{ id: string; platform: string; external_post_id: string }>(
+    `SELECT id, platform, external_post_id FROM campaign_posts WHERE goal_id=$1 AND publish_status='published'`, [goalId])).rows);
+  const mockMetrics = process.env.MOCK_MODE === "true" || !process.env.ANTHROPIC_API_KEY;
+  const noData: string[] = [];
   for (const p of posts) {
+    let native = false;
+    try { native = !!(await getConnection(clientId, p.platform)); } catch (e) {
+      await logStep({ clientId, goalId, role: "analyst", message: `${p.platform} connection problem: ${(e as Error).message}`, status: "error" });
+      continue;
+    }
+    if (!native && !mockMetrics) { noData.push(p.platform); continue; } // Postiz-published posts expose no metrics API here
     try {
-      const m = await callTool(ctx, "fetch_post_metrics", { postId: p.id, externalId: p.external_post_id });
+      const m = await callTool(ctx, "fetch_post_metrics", { postId: p.id, platform: p.platform, externalId: p.external_post_id });
       await withTenant(clientId, (db) => db.query(
         `INSERT INTO post_metrics (post_id, client_id, impressions, reach, clicks, engagements, leads) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [p.id, clientId, m.impressions, m.reach, m.clicks, m.engagements, m.leads]));
+        [p.id, clientId, m.impressions, m.reach, m.clicks, m.engagements, m.leads ?? 0]));
     } catch { /* logged by callTool; metrics are best-effort */ }
+    if (native) await engageComments(clientId, goalId, p, await policyFor(clientId, goal)).catch(async (e) =>
+      logStep({ clientId, goalId, role: "publisher", message: `Comment engagement failed: ${(e as Error).message}`, status: "error" }));
   }
+  if (noData.length) await logStep({ clientId, goalId, role: "analyst", message: `No metrics for ${[...new Set(noData)].join(", ")}: connect the account natively in Command Center to track results (Postiz-published posts can't be measured)` });
   const windowH = Number(process.env.MONITOR_WINDOW_HOURS ?? 24);
   const lastPost = await withTenant(clientId, async (db) => (await db.query<{ t: Date | null }>(`SELECT max(scheduled_at) t FROM campaign_posts WHERE goal_id=$1 AND publish_status='published'`, [goalId])).rows[0]?.t);
   const until = (lastPost?.getTime() ?? Date.now()) + windowH * 36e5;
-  const mock = process.env.MOCK_MODE === "true" || !process.env.ANTHROPIC_API_KEY;
-  if (!mock && Date.now() < until) return { kind: "monitor", delayMs: Math.min(60 * 60_000, until - Date.now()) };
+  if (!mockMetrics && Date.now() < until) return { kind: "monitor", delayMs: Math.min(60 * 60_000, until - Date.now()) };
 
   const { generateRecommendations } = await import("./analyst");
   await generateRecommendations(clientId, goalId, goal);

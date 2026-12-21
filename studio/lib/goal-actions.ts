@@ -8,6 +8,9 @@ import { withTenant } from "./tenant";
 import { enqueueAdvance } from "./goals/queue";
 import { approvePost, editPost, regeneratePost, rejectPost, type ReviewResult } from "./goals/review";
 import { underCostCap } from "./costs";
+import { deleteConnection } from "./platforms/connections";
+import { resolveReply } from "./goals/engage";
+import { addMemory, deleteMemory, MEMORY_KINDS, type MemoryKind } from "./memory";
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const PLATFORMS = ["linkedin", "x", "instagram", "meta"];
@@ -80,9 +83,48 @@ export async function saveAutopilotAction(fd: FormData): Promise<void> {
   const { user, client } = await scope();
   if (user.role !== "owner") bounce("/command-center", "Only owners can change autopilot.");
   await withTenant(client.id, (db) => db.query(
-    `INSERT INTO workspace_settings (client_id, autopilot_mode, medium_auto) VALUES ($1,$2,$3)
-     ON CONFLICT (client_id) DO UPDATE SET autopilot_mode=$2, medium_auto=$3, updated_at=now()`,
-    [client.id, fd.get("autopilot") === "on", fd.get("medium_auto") === "on"]));
+    `INSERT INTO workspace_settings (client_id, autopilot_mode, medium_auto, auto_reply_enabled) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (client_id) DO UPDATE SET autopilot_mode=$2, medium_auto=$3, auto_reply_enabled=$4, updated_at=now()`,
+    [client.id, fd.get("autopilot") === "on", fd.get("medium_auto") === "on", fd.get("auto_reply") === "on"]));
   revalidatePath("/command-center");
   redirect("/command-center");
+}
+
+export async function disconnectAction(fd: FormData): Promise<void> {
+  const { user, client } = await scope();
+  if (user.role !== "owner") bounce("/command-center", "Only owners can disconnect accounts.");
+  // Removes our stored tokens. Revoke the app's access in the platform's own settings to fully cut it off.
+  await deleteConnection(client.id, str(fd, "platform"));
+  revalidatePath("/command-center");
+  redirect("/command-center?saved=1");
+}
+
+export async function addMemoryAction(fd: FormData): Promise<void> {
+  const { client } = await scope();
+  try {
+    const kind = str(fd, "kind") as MemoryKind;
+    if (!MEMORY_KINDS.includes(kind)) throw new Error("Pick a memory type.");
+    await addMemory(client.id, kind, str(fd, "text"));
+  } catch (e) { bounce("/command-center/memory", e); }
+  revalidatePath("/command-center/memory");
+  redirect("/command-center/memory?saved=1");
+}
+
+export async function deleteMemoryAction(fd: FormData): Promise<void> {
+  const { client } = await scope();
+  await deleteMemory(client.id, str(fd, "id"));
+  revalidatePath("/command-center/memory");
+  redirect("/command-center/memory");
+}
+
+export async function replyAction(fd: FormData): Promise<void> {
+  const { client } = await scope();
+  const goalId = str(fd, "goal_id");
+  try {
+    const op = str(fd, "op");
+    if (op !== "send" && op !== "skip") throw new Error("unknown action");
+    await resolveReply(client.id, str(fd, "reply_id"), op, str(fd, "text") || undefined);
+  } catch (e) { bounce(`/command-center/${goalId}`, e); }
+  revalidatePath(`/command-center/${goalId}`);
+  redirect(`/command-center/${goalId}`);
 }

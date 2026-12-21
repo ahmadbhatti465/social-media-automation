@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { reviewPostAction } from "@/lib/goal-actions";
+import { replyAction, reviewPostAction } from "@/lib/goal-actions";
+import { withTenant } from "@/lib/tenant";
 import { requireUser } from "@/lib/auth";
 import { resolveClient } from "@/lib/queries";
 import { getGoal, goalCostUsd, goalPosts } from "@/lib/goals/queries";
@@ -17,7 +18,10 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
   const client = await resolveClient(user);
   const goal = await getGoal(client.id, id);
   if (!goal) notFound();
-  const [posts, cost] = await Promise.all([goalPosts(client.id, id), goalCostUsd(client.id, id)]);
+  const [posts, cost, replies] = await Promise.all([
+    goalPosts(client.id, id), goalCostUsd(client.id, id),
+    withTenant(client.id, async (db) => (await db.query(`SELECT * FROM comment_replies WHERE goal_id=$1 AND status <> 'skipped' ORDER BY created_at DESC LIMIT 50`, [id])).rows),
+  ]);
   const published = posts.filter((p) => p.publish_status === "published");
   const sum = (k: string) => published.reduce((a, p) => a + Number(p[k] ?? 0), 0);
   const eng = sum("impressions") ? ((sum("engagements") / sum("impressions")) * 100).toFixed(1) : "0.0";
@@ -73,6 +77,30 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
           })}
         </div>
       </section>
+
+      {replies.length ? (
+        <section className="card" style={{ marginTop: 22 }}>
+          <div className="card-head"><h3>Comment replies</h3></div>
+          <div className="card-pad stack">
+            {replies.map((r) => (
+              <article key={r.id} className="card card-pad stack">
+                <p className="tiny"><strong>{r.author || "Someone"}</strong> on {titleCase(r.platform)}: &ldquo;{r.comment_text}&rdquo;</p>
+                {r.status === "pending" || r.status === "failed" ? (
+                  <form action={replyAction} className="stack">
+                    <input type="hidden" name="goal_id" value={id} /><input type="hidden" name="reply_id" value={r.id} />
+                    <textarea className="input" name="text" rows={2} defaultValue={r.draft} aria-label="Reply" />
+                    {r.error ? <p className="tiny" style={{ color: "var(--danger, #c0392b)" }}>{r.error}</p> : null}
+                    <div className="row" style={{ gap: 8 }}>
+                      <button className="btn btn-primary" name="op" value="send">Send reply</button>
+                      <button className="btn btn-ghost" name="op" value="skip">Skip</button>
+                    </div>
+                  </form>
+                ) : <p className="tiny">{r.auto_sent ? "Auto-replied" : "Replied"}: {r.draft}</p>}
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <section className="card" style={{ marginTop: 22 }}>
         <div className="card-head"><h3>Outcome &amp; ROI</h3></div>

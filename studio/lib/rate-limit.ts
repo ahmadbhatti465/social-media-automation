@@ -28,7 +28,7 @@ const MAX_BUCKETS = 10_000;
 
 let redisClient: Redis | null | undefined = global.__reaRateRedis;
 
-function getRedis(): Redis | null {
+export function getRedis(): Redis | null {
   if (redisClient !== undefined) return redisClient;
   const url = process.env.REDIS_URL;
   if (!url) {

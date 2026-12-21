@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { createGoalAction, saveAutopilotAction } from "@/lib/goal-actions";
+import { createGoalAction, disconnectAction, saveAutopilotAction } from "@/lib/goal-actions";
+import { ADAPTERS, PLATFORM_IDS } from "@/lib/platforms";
+import { listConnections } from "@/lib/platforms/connections";
 import { requireUser } from "@/lib/auth";
 import { resolveClient } from "@/lib/queries";
 import { listGoals } from "@/lib/goals/queries";
@@ -14,9 +16,10 @@ const PLATFORMS = [["linkedin", "LinkedIn"], ["x", "X"], ["instagram", "Instagra
 export default async function CommandCenter() {
   const user = await requireUser();
   const client = await resolveClient(user);
-  const [goals, settings] = await Promise.all([
+  const [goals, settings, connections] = await Promise.all([
     listGoals(client.id),
-    withTenant(client.id, async (db) => (await db.query(`SELECT autopilot_mode, medium_auto FROM workspace_settings WHERE client_id=$1`, [client.id])).rows[0]),
+    withTenant(client.id, async (db) => (await db.query(`SELECT autopilot_mode, medium_auto, auto_reply_enabled FROM workspace_settings WHERE client_id=$1`, [client.id])).rows[0]),
+    listConnections(client.id),
   ]);
 
   return (
@@ -57,11 +60,38 @@ export default async function CommandCenter() {
             <p className="tiny">Low-risk work (research, drafting, images, analytics) always runs automatically. Publishing to your live accounts always waits for approval unless you turn Autopilot on.</p>
             <label className="tiny"><input type="checkbox" name="autopilot" defaultChecked={!!settings?.autopilot_mode} /> <strong>Autopilot</strong> — publish posts that pass the brand check without asking</label>
             <label className="tiny"><input type="checkbox" name="medium_auto" defaultChecked={!!settings?.medium_auto} /> Auto-run medium-risk actions (e.g. boosting within budget)</label>
+            <label className="tiny"><input type="checkbox" name="auto_reply" defaultChecked={!!settings?.auto_reply_enabled} /> Auto-reply to routine FAQ comments (needs medium-risk auto-run or Autopilot; everything else is queued for you)</label>
             <button className="btn" type="submit" disabled={user.role !== "owner"}>Save</button>
             {user.role !== "owner" ? <p className="tiny faint">Only workspace owners can change this.</p> : null}
           </form>
         </section>
       </div>
+
+      <section className="card" style={{ marginTop: 22 }}>
+        <div className="card-head"><h3>Connected accounts</h3><Link href="/command-center/memory" className="tiny">Brand memory →</Link></div>
+        <div className="card-pad stack">
+          <table className="table">
+            <tbody>
+              {PLATFORM_IDS.map((id) => {
+                const a = ADAPTERS[id];
+                const c = connections.find((x) => x.platform === id);
+                return (
+                  <tr key={id}>
+                    <td>{a.label}</td>
+                    <td>{c ? <>Connected as <strong>{c.label}</strong>{c.expiresAt ? <span className="tiny faint"> · token renews automatically</span> : null}</> : a.configured() ? <span className="faint">Not connected — posts go through Postiz if set up</span> : <span className="faint">Not configured on this server</span>}</td>
+                    <td style={{ textAlign: "right" }}>
+                      {c ? (
+                        <form action={disconnectAction}><input type="hidden" name="platform" value={id} /><button className="btn btn-ghost" type="submit" disabled={user.role !== "owner"}>Disconnect</button></form>
+                      ) : a.configured() && user.role === "owner" ? <a className="btn" href={`/api/oauth/${id}/start`}>Connect</a> : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="tiny faint">Connected accounts publish directly and report real metrics. Disconnecting deletes our stored tokens; also remove the app in the platform&apos;s settings to revoke access.</p>
+        </div>
+      </section>
 
       <section className="card" style={{ marginTop: 22 }}>
         <div className="card-head"><h3>Goals</h3></div>

@@ -506,3 +506,39 @@ BEGIN
       WITH CHECK (client_id = nullif(current_setting('app.client_id', true), '')::uuid)$p$, t);
   END LOOP;
 END $$;
+
+-- ── GaaS v2: native connections, comment engagement, embeddings ─────────────
+ALTER TABLE social_connections ADD COLUMN IF NOT EXISTS meta jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE social_connections ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE brand_memory ADD COLUMN IF NOT EXISTS embedding_model text NOT NULL DEFAULT '';
+ALTER TABLE workspace_settings ADD COLUMN IF NOT EXISTS auto_reply_enabled boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS comment_replies (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id    uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  goal_id      uuid NOT NULL REFERENCES campaign_goals(id) ON DELETE CASCADE,
+  post_id      uuid NOT NULL REFERENCES campaign_posts(id) ON DELETE CASCADE,
+  platform     text NOT NULL,
+  comment_id   text NOT NULL,
+  author       text NOT NULL DEFAULT '',
+  comment_text text NOT NULL DEFAULT '',
+  is_faq       boolean NOT NULL DEFAULT false,
+  confidence   real NOT NULL DEFAULT 0,
+  draft        text NOT NULL DEFAULT '',
+  status       text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','skipped','failed')),
+  auto_sent    boolean NOT NULL DEFAULT false,
+  error        text NOT NULL DEFAULT '',
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (post_id, comment_id)
+);
+CREATE INDEX IF NOT EXISTS comment_replies_goal_idx ON comment_replies(goal_id, status);
+
+DO $$
+BEGIN
+  ALTER TABLE comment_replies ENABLE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS tenant_isolation ON comment_replies;
+  CREATE POLICY tenant_isolation ON comment_replies
+    USING (client_id = nullif(current_setting('app.client_id', true), '')::uuid)
+    WITH CHECK (client_id = nullif(current_setting('app.client_id', true), '')::uuid);
+END $$;
