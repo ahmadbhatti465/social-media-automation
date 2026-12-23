@@ -35,7 +35,7 @@ export default async function SettingsPage({
         <div>
           <h1>Settings</h1>
           <p>Brand voice, posting targets, and what is connected.</p>
-          {can(user.role, "manage_members") ? <p className="tiny"><Link href="/settings/members">Team</Link> · <Link href="/settings/access">API keys &amp; audit log</Link>{can(user.role, "manage_billing") ? <> · <Link href="/settings/billing">Billing &amp; usage</Link></> : null}</p> : null}
+          {can(user.role, "manage_members") ? <p className="tiny"><Link href="/settings/members">Team</Link> · <Link href="/settings/access">API keys &amp; audit log</Link> · <Link href="/settings/webhooks">Webhooks</Link> · <Link href="/settings/data">Data &amp; privacy</Link>{can(user.role, "manage_billing") ? <> · <Link href="/settings/billing">Billing &amp; usage</Link></> : null}</p> : null}
         </div>
       </div>
 

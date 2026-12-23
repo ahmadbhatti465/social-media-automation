@@ -12,6 +12,10 @@ import { tx } from "./db";
  */
 const resolved = new WeakMap<Request, { clientId: string; keyId: string }>();
 
+export function authenticatedKeyId(req: Request): string | null {
+  return resolved.get(req)?.keyId ?? null;
+}
+
 export function authenticatedTenant(req: Request): string | null {
   return resolved.get(req)?.clientId ?? null;
 }

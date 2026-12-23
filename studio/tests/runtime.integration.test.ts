@@ -19,6 +19,10 @@ test("runtime: tools, approvals, limits, resume, billing, isolation", { skip: pr
   assert.ok(a.ok && o.ok);
   const C = (a as any).user.client_id as string, U = (a as any).user.id as string, O = (o as any).user.client_id as string;
 
+  // This test needs 3 agents; Free allows 2. Subscribe this tenant only, so no shared plan row changes.
+  const { activateMockPlan } = await import("../lib/billing/subscriptions");
+  await activateMockPlan(C, "starter");
+
   const agentId = await createAgent(C, U, { name: "Mailer", tool_allowlist: ["current_time", "send_email"], outcome_tools: ["send_email"], autonomy: "manual", max_steps: 20 }, "email-outreach");
   const mail = { to: ["lead@example.com"], subject: "Hello", body: "Hi there" };
 
@@ -116,7 +120,8 @@ test("runtime: tools, approvals, limits, resume, billing, isolation", { skip: pr
   const s9 = await startRun({ clientId: C, agentId, instruction: "Let it expire", actor: { type: "user", id: U }, mockScript: [{ tool: "send_email", input: mail }] });
   await drive(s9.runId);
   await withTenant(C, (db) => db.query(`UPDATE approval_requests SET expires_at = now() - interval '1 minute' WHERE run_id=$1`, [s9.runId]));
-  assert.ok((await expireApprovals()) >= 1);
+  await expireApprovals(); // sweeps every tenant, so assert on our row rather than on the count
+  assert.equal(await withTenant(C, async (db) => (await db.query(`SELECT status FROM approval_requests WHERE run_id=$1`, [s9.runId])).rows[0].status), "expired");
   assert.equal(await drive(s9.runId), "done");
   assert.equal((await run(s9.runId)).status, "SUCCEEDED");
   assert.ok(!(await steps(s9.runId)).some((s) => s.kind === "tool" && /send_email/.test(s.message)), "expired approval never executes");

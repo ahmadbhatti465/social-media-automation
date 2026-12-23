@@ -24,6 +24,11 @@ async function setup() {
     return { C: r.user.client_id as string, U: r.user.id as string };
   };
   const a = await mk("guard"), b = await mk("other");
+  // A private plan with Free's limits: this suite changes limits, and must not affect tests sharing the database.
+  const plan = `test-${tag}`;
+  await L.db.sql(`INSERT INTO plans (code, name, included_credits, hard_cap, limits_json, active) SELECT $1, 'Test', 100000, false, limits_json, false FROM plans WHERE code='free'`, [plan]);
+  await (await import("../lib/billing/subscriptions")).activateMockPlan(a.C, plan);
+  const setLimits = async (limits: Record<string, number>) => { await L.db.sql(`UPDATE plans SET limits_json = limits_json || $2::jsonb WHERE code=$1`, [plan, JSON.stringify(limits)]); L.cap.clearLimitsCache(); };
   // A tiny HTTP server the HTTP tool can call; /inject returns a prompt-injection payload, /pii returns personal data.
   const server = http.createServer((req, res) => {
     res.setHeader("content-type", "application/json");
@@ -43,12 +48,12 @@ async function setup() {
     throw new Error("did not settle");
   };
   const q = <T = any>(C: string, text: string, params: unknown[] = []) => L.tenant.withTenant(C, async (db) => (await db.query(text, params)).rows as T[]);
-  return { L, a, b, mail, drive, q, server };
+  return { L, a, b, mail, drive, q, server, setLimits };
 }
 const S = async () => (shared ??= await setup());
 
 test("capacity: concurrency slots, run quota, agent and seat limits", { skip: !RUN }, async () => {
-  const { L, a, mail, drive, q } = await S();
+  const { L, a, mail, drive, q, setLimits } = await S();
   const { C, U } = a;
   L.cap.clearLimitsCache();
   const ag = await L.agents.createAgent(C, U, { name: "Cap agent", tool_allowlist: ["current_time"] }, "custom");
@@ -68,7 +73,7 @@ test("capacity: concurrency slots, run quota, agent and seat limits", { skip: !R
   await assert.rejects(L.agents.createAgent(C, U, { name: "Third", tool_allowlist: [] }, "custom"), /allows 2 agents/);
 
   // monthly run quota
-  await L.db.sql(`UPDATE plans SET limits_json = limits_json || '{"runs_per_month":3}'::jsonb WHERE code='free'`);
+  await setLimits({ runs_per_month: 3 });
   try {
     const used = (await L.cap.getCapacity(C)).usage.runsThisPeriod; // A, B so far
     assert.equal(used, 2);
@@ -76,15 +81,13 @@ test("capacity: concurrency slots, run quota, agent and seat limits", { skip: !R
     await assert.rejects(start(), /Monthly run limit reached/);
     // dry runs do not count against the quota
     await L.engine.startRun({ clientId: C, agentId: ag, instruction: "just a rehearsal", actor: { type: "user", id: U }, dryRun: true });
-  } finally { await L.db.sql(`UPDATE plans SET limits_json = limits_json || '{"runs_per_month":50}'::jsonb WHERE code='free'`); }
+  } finally { await setLimits({ runs_per_month: 50 }); }
 
   // seats (free = 2): owner + one pending invite = full
   await L.members.createInvite({ clientId: C, actorId: U, actorRole: "owner", email: `s1-${Date.now()}@x.test`, role: "viewer", appUrl: "http://x", clientName: "Guard Co" });
   await assert.rejects(L.members.createInvite({ clientId: C, actorId: U, actorRole: "owner", email: `s2-${Date.now()}@x.test`, role: "viewer", appUrl: "http://x", clientName: "Guard Co" }), /allows 2 seats/);
   void mail;
-  // Later tests need headroom; the last test restores the plan's real limits.
-  await L.db.sql(`UPDATE plans SET limits_json = limits_json || '{"agents":50,"concurrent_runs":4,"seats":15}'::jsonb WHERE code='free'`);
-  L.cap.clearLimitsCache();
+  await setLimits({ agents: 50, concurrent_runs: 4, seats: 15 }); // later tests need headroom
 });
 
 test("kill switch halts runs and start; resuming continues", { skip: !RUN }, async () => {
@@ -257,6 +260,5 @@ test("isolation: policies and capacity are per tenant", { skip: !RUN }, async ()
   const leak = await L.tenant.withTenant(b.C, async (db) => (await db.query(`SELECT count(*)::int c FROM policies WHERE client_id=$1`, [a.C])).rows[0].c);
   assert.equal(leak, 0);
   server.close();
-  await L.db.sql(`UPDATE plans SET limits_json = limits_json || '{"agents":2,"concurrent_runs":1,"seats":2,"runs_per_month":50}'::jsonb WHERE code='free'`);
   await L.db.pool.end();
 });

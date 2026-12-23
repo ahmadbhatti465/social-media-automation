@@ -5,6 +5,7 @@ import { withTenant } from "../tenant";
 import { logRunStep } from "./engine";
 import { notifyEscalation } from "./notify";
 import { enqueueRun } from "./queue";
+import { emitEvent } from "../webhooks/service";
 
 export interface PendingApproval {
   id: string; run_id: string; tool: string; risk_tier: string; summary: string; payload: any;
@@ -31,7 +32,7 @@ export function canDecide(actor: { id: string; role: string }, req: { required_r
 }
 
 /** Records a human decision (once) and wakes the run. Returns an error string, or null on success. */
-export async function decideApproval(clientId: string, approvalId: string, actor: { id: string; role: string }, decision: "approved" | "rejected", note: string): Promise<string | null> {
+export async function decideApproval(clientId: string, approvalId: string, actor: { id: string; role: string; via?: "api_key" }, decision: "approved" | "rejected", note: string): Promise<string | null> {
   const row = await withTenant(clientId, async (db) => {
     const cur = (await db.query<{ required_role: string; requested_by: string; no_self_approval: boolean }>(
       `SELECT required_role, requested_by, no_self_approval FROM approval_requests
@@ -40,8 +41,8 @@ export async function decideApproval(clientId: string, approvalId: string, actor
     const why = canDecide(actor, cur, decision);
     if (why) return { error: why, ok: null };
     const r = await db.query<{ run_id: string; tool: string }>(
-      `UPDATE approval_requests SET status=$3, decided_by=$4, decided_at=now(), decision_note=$5 WHERE id=$1 AND client_id=$2 RETURNING run_id, tool`,
-      [approvalId, clientId, decision, actor.id, note.slice(0, 500)]);
+      `UPDATE approval_requests SET status=$3, decided_by=$4, decided_at=now(), decision_note=$5, decided_via=$6 WHERE id=$1 AND client_id=$2 RETURNING run_id, tool`,
+      [approvalId, clientId, decision, actor.via ? null : actor.id, note.slice(0, 500), actor.via ?? "user"]);
     await db.query(`UPDATE runs SET status='RUNNING' WHERE id=$1 AND client_id=$2 AND status='AWAITING_APPROVAL'`, [r.rows[0].run_id, clientId]);
     return { error: null, ok: r.rows[0] };
   });
@@ -53,7 +54,8 @@ export async function decideApproval(clientId: string, approvalId: string, actor
   }
   const { run_id, tool } = row.ok;
   await logRunStep(clientId, run_id, { kind: "approval", tool, message: `Human ${decision}${note ? `: ${note}` : ""}` });
-  await audit({ clientId, actor: { type: "user", id: actor.id }, action: `approval.${decision}`, target: approvalId, meta: { run: run_id, tool } });
+  await audit({ clientId, actor: { type: actor.via ?? "user", id: actor.id }, action: `approval.${decision}`, target: approvalId, meta: { run: run_id, tool } });
+  await emitEvent(clientId, "approval.decided", { approval_id: approvalId, run_id, tool, decision, via: actor.via ?? "user" });
   await enqueueRun(clientId, run_id, { tag: `appr-${approvalId}` });
   return null;
 }

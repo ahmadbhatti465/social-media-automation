@@ -9,6 +9,7 @@ import { decide, effectivePolicy, summarizeCall, type Autonomy } from "./policy"
 import { enqueueRun } from "./queue";
 import { executeTool, loadTools, schemaProblems, type ToolSpec } from "./tools";
 import { notifyApprovers } from "./notify";
+import { emitEvent } from "../webhooks/service";
 import { assertCanStartRun, getCapacity, haltState, limitsFor, tokensBlocked } from "./capacity";
 import { evaluateToolCall, type MergedRules } from "./guardrails";
 import { daySpend, effectiveRules, toolUsage } from "./policies";
@@ -67,12 +68,15 @@ const save = (clientId: string, runId: string, patch: { messages?: any[]; calls?
     [runId, clientId, patch.messages ? JSON.stringify(patch.messages) : null, patch.calls ? JSON.stringify(patch.calls) : null, patch.status ?? null]));
 
 export async function failRun(clientId: string, runId: string, reason: string): Promise<void> {
-  await withTenant(clientId, async (db) => {
+  const changed = await withTenant(clientId, async (db) => {
     const r = await db.query(`UPDATE runs SET status='FAILED', error=$3, finished_at=now(), locked_until=NULL
                                WHERE id=$1 AND client_id=$2 AND status NOT IN ('SUCCEEDED','FAILED','CANCELED')`, [runId, clientId, reason.slice(0, 500)]);
     if (r.rowCount) await db.query(`UPDATE approval_requests SET status='expired', decided_at=now(), decision_note='run failed' WHERE run_id=$1 AND status='pending'`, [runId]);
+    return !!r.rowCount;
   });
+  if (!changed) return;
   await logRunStep(clientId, runId, { kind: "system", status: "error", message: `Run failed: ${reason}` });
+  await emitEvent(clientId, "run.completed", { run_id: runId, status: "FAILED", error: reason.slice(0, 300) });
 }
 
 async function claim(clientId: string, runId: string): Promise<{ run: RunRow } | { locked: boolean } | { capacity: true }> {
@@ -197,6 +201,7 @@ async function finish(clientId: string, run: RunRow, messages: any[], answer: st
       WHERE id=$1 AND client_id=$2 AND status NOT IN ('CANCELED','SUCCEEDED','FAILED')`, [run.id, clientId, JSON.stringify(messages), result]));
   if (run.mode === "live") await recordBillableSafe({ clientId, kind: "task.run_succeeded", quantity: 1, ref: run.id, idempotencyKey: `task:run:${run.id}` });
   await audit({ clientId, actor: { type: "agent", id: run.agent_id }, action: run.mode === "dry_run" ? "run.succeeded_dry" : "run.succeeded", target: run.id });
+  await emitEvent(clientId, "run.completed", { run_id: run.id, agent_id: run.agent_id, status: "SUCCEEDED", mode: run.mode, result: result.slice(0, 2000) });
   return { kind: "done" };
 }
 
@@ -335,6 +340,7 @@ async function processCalls(clientId: string, run: RunRow, tools: Map<string, To
   if (await cancelled()) return { kind: "done" };
   if (calls.some((c) => c.state === "awaiting")) {
     await save(clientId, run.id, { status: "AWAITING_APPROVAL" });
+    for (const a of newApprovals) await emitEvent(clientId, "approval.requested", { approval_id: a.id, run_id: run.id, tool: a.tool, summary: a.summary, reasons: a.reasons });
     if (newApprovals.length) await notifyApprovers(clientId, run.id, agent.name, newApprovals).catch((e) => console.error("[runtime] notify failed", e));
     // A decision may have landed while we held the lock; don't strand the run.
     const decided = await withTenant(clientId, async (db) => (await db.query(
@@ -378,12 +384,13 @@ export async function startRun(i: {
   });
   if (out.created) {
     await audit({ clientId: i.clientId, actor: i.actor, action: "run.start", target: out.runId, meta: { agent: i.agentId } });
+    await emitEvent(i.clientId, "run.created", { run_id: out.runId, agent_id: i.agentId, mode: i.dryRun ? "dry_run" : "live" });
     await enqueueRun(i.clientId, out.runId, { tag: "start" });
   }
   return out;
 }
 
-export async function cancelRun(clientId: string, runId: string, actor: { type: "user"; id: string }): Promise<boolean> {
+export async function cancelRun(clientId: string, runId: string, actor: { type: "user" | "api_key"; id: string }): Promise<boolean> {
   const ok = await withTenant(clientId, async (db) => {
     const r = await db.query(`UPDATE runs SET status='CANCELED', finished_at=now(), locked_until=NULL
                                WHERE id=$1 AND client_id=$2 AND status IN ('QUEUED','RUNNING','AWAITING_APPROVAL')`, [runId, clientId]);
@@ -393,6 +400,7 @@ export async function cancelRun(clientId: string, runId: string, actor: { type: 
   if (ok) {
     await logRunStep(clientId, runId, { kind: "system", message: "Run canceled" });
     await audit({ clientId, actor, action: "run.cancel", target: runId });
+    await emitEvent(clientId, "run.completed", { run_id: runId, status: "CANCELED" });
   }
   return ok;
 }

@@ -2,6 +2,7 @@
 import { Worker } from "bullmq";
 import { reportUsage } from "../lib/billing/report";
 import { advanceRun, failRun } from "../lib/runtime/engine";
+import { deliverDue } from "../lib/webhooks/service";
 import { sweepApprovals } from "../lib/runtime/approvals";
 import { enqueueRun, RUN_QUEUE } from "../lib/runtime/queue";
 import { advanceGoal } from "../lib/goals/orchestrator";
@@ -64,6 +65,8 @@ runs.on("failed", (job, err) => {
 });
 const sweeper = setInterval(() => { sweepApprovals().catch((e) => console.error("[runtime] expire error", e.message)); }, 60_000);
 
+const hooks = setInterval(() => { deliverDue().then((r) => { if (r.delivered || r.retried || r.failed) console.info(`[webhooks] delivered=${r.delivered} retried=${r.retried} failed=${r.failed}`); }).catch((e) => console.error("[webhooks] error", e.message)); }, Number(process.env.WEBHOOK_INTERVAL_MS ?? 10_000));
+
 for (const w of [orch, pub, runs]) {
   w.on("failed", (job, err) => console.error(`[worker:${w.name}] job ${job?.id} failed (attempt ${job?.attemptsMade}): ${err.message}`));
   w.on("error", (err) => console.error(`[worker:${w.name}] ${err.message}`));
@@ -73,6 +76,6 @@ const reporter = setInterval(() => {
   reportUsage().then((r) => { if (r.sent || r.failed) console.info(`[billing] usage report sent=${r.sent} failed=${r.failed}`); }).catch((e) => console.error("[billing] report error", e.message));
 }, Number(process.env.BILLING_REPORT_INTERVAL_MS ?? 5 * 60_000));
 console.info("[worker] started");
-const stop = async () => { clearInterval(reporter); clearInterval(sweeper); await Promise.all([orch.close(), pub.close(), runs.close()]); process.exit(0); };
+const stop = async () => { clearInterval(reporter); clearInterval(sweeper); clearInterval(hooks); await Promise.all([orch.close(), pub.close(), runs.close()]); process.exit(0); };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
