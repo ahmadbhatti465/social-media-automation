@@ -6,6 +6,8 @@ export interface SessionUser {
   name: string;
   role: Role;
   client_id: string | null;
+  /** Set while a platform operator has a support session cookie. */
+  support?: { active: boolean; workspace: string; expires_at: string };
 }
 
 export interface Client {

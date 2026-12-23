@@ -129,6 +129,8 @@ services:
     build:
       context: ./studio
       dockerfile: Dockerfile
+      # Without a target Docker builds the last stage, which is the worker.
+      target: runner
     restart: unless-stopped
     environment: &studio-env
       NODE_ENV: production
@@ -178,6 +180,32 @@ services:
       X_CLIENT_SECRET: ${X_CLIENT_SECRET:-}
       META_APP_ID: ${META_APP_ID:-}
       META_APP_SECRET: ${META_APP_SECRET:-}
+      # Billing
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_STARTER: ${STRIPE_PRICE_STARTER:-}
+      STRIPE_PRICE_GROWTH: ${STRIPE_PRICE_GROWTH:-}
+      STRIPE_PRICE_SCALE: ${STRIPE_PRICE_SCALE:-}
+      STRIPE_OVERAGE_PRICE_ID: ${STRIPE_OVERAGE_PRICE_ID:-}
+      STRIPE_METER_EVENT_NAME: ${STRIPE_METER_EVENT_NAME:-gaas_credits}
+      BILLING_ENFORCE: ${BILLING_ENFORCE:-true}
+      LLM_PRICE_IN_PER_MTOK: ${LLM_PRICE_IN_PER_MTOK:-3}
+      LLM_PRICE_OUT_PER_MTOK: ${LLM_PRICE_OUT_PER_MTOK:-15}
+      # Agent runtime, public API and webhooks
+      RUN_CONCURRENCY: ${RUN_CONCURRENCY:-4}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      PUBLISH_CONCURRENCY: ${PUBLISH_CONCURRENCY:-2}
+      APPROVAL_TTL_HOURS: ${APPROVAL_TTL_HOURS:-48}
+      PUBLIC_API_RATE_PER_MIN: ${PUBLIC_API_RATE_PER_MIN:-120}
+      WEBHOOK_INTERVAL_MS: ${WEBHOOK_INTERVAL_MS:-10000}
+      LEGACY_API_KEY_ENABLED: ${LEGACY_API_KEY_ENABLED:-true}
+      # Monitoring
+      APP_RELEASE: ${APP_RELEASE:-}
+      ERROR_RETENTION_DAYS: ${ERROR_RETENTION_DAYS:-30}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:

@@ -1,5 +1,7 @@
 import { Queue, type ConnectionOptions } from "bullmq";
 
+import { injectTrace } from "../ops/trace";
+
 export function redisConnection(): ConnectionOptions {
   const u = new URL(process.env.REDIS_URL || "redis://localhost:6379");
   return {
@@ -20,7 +22,7 @@ const pubQ = () => (pub ??= new Queue(PUBLISH_QUEUE, { connection: redisConnecti
 
 /** HTTP handlers call this and return 202; the worker does the long-running work. */
 export async function enqueueAdvance(clientId: string, goalId: string, opts: { delayMs?: number; tag?: string } = {}) {
-  await orchQ().add("advance", { clientId, goalId }, { delay: opts.delayMs ?? 0, jobId: `adv-${goalId}-${opts.tag ?? Date.now()}` });
+  await orchQ().add("advance", { clientId, goalId, trace: opts.delayMs ? undefined : injectTrace() }, { delay: opts.delayMs ?? 0, jobId: `adv-${goalId}-${opts.tag ?? Date.now()}` });
 }
 
 export async function enqueuePublish(clientId: string, postId: string, at: Date) {

@@ -26,6 +26,10 @@ export const AgentInput = z.object({
 });
 export type AgentInputT = z.infer<typeof AgentInput>;
 
+/** Keeps what each version said, so a change can be compared and undone. */
+const saveVersion = (db: import("pg").PoolClient, clientId: string, agentId: string, version: number, input: AgentInputT, userId: string) =>
+  db.query(`INSERT INTO agent_versions (client_id, agent_id, version, snapshot, created_by) VALUES ($1,$2,$3,$4,$5)`, [clientId, agentId, version, JSON.stringify(input), userId]);
+
 const COLS = `id, name, description, template, system_prompt, model, tool_allowlist, outcome_tools, autonomy, max_steps, max_cost_usd::float, status, version, updated_at`;
 
 export const listAgents = (clientId: string) =>
@@ -54,10 +58,12 @@ export async function createAgent(clientId: string, userId: string, raw: unknown
   await assertCanCreateAgent(clientId);
   const id = await withTenant(clientId, async (db) => {
     try {
-      return (await db.query<{ id: string }>(
+      const created = (await db.query<{ id: string }>(
         `INSERT INTO agents (client_id, name, description, template, system_prompt, tool_allowlist, outcome_tools, autonomy, max_steps, max_cost_usd, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
         [clientId, input.name, input.description, tpl.id, input.system_prompt, input.tool_allowlist, input.outcome_tools, input.autonomy, input.max_steps, input.max_cost_usd, userId])).rows[0].id;
+      await saveVersion(db, clientId, created, 1, input, userId);
+      return created;
     } catch (e) {
       if ((e as { code?: string }).code === "23505") throw new Error("An agent with that name already exists.");
       throw e;
@@ -72,12 +78,33 @@ export async function updateAgent(clientId: string, userId: string, id: string, 
   await checkTools(clientId, input);
   const before = await getAgent(clientId, id);
   if (!before) throw new Error("Agent not found.");
-  await withTenant(clientId, (db) => db.query(
+  await withTenant(clientId, async (db) => {
+    const r = await db.query<{ version: number }>(
     `UPDATE agents SET name=$3, description=$4, system_prompt=$5, tool_allowlist=$6, outcome_tools=$7, autonomy=$8, max_steps=$9, max_cost_usd=$10,
-            version = version + 1, updated_at = now() WHERE id=$1 AND client_id=$2`,
-    [id, clientId, input.name, input.description, input.system_prompt, input.tool_allowlist, input.outcome_tools, input.autonomy, input.max_steps, input.max_cost_usd]));
+            version = version + 1, updated_at = now() WHERE id=$1 AND client_id=$2 RETURNING version`,
+    [id, clientId, input.name, input.description, input.system_prompt, input.tool_allowlist, input.outcome_tools, input.autonomy, input.max_steps, input.max_cost_usd]);
+    if (r.rows[0]) await saveVersion(db, clientId, id, r.rows[0].version, input, userId);
+  });
   await audit({ clientId, actor: { type: "user", id: userId }, action: "agent.update", target: id,
     meta: { autonomy: [before.autonomy, input.autonomy], tools: input.tool_allowlist } });
+}
+
+export interface AgentVersion { version: number; snapshot: AgentInputT; created_at: string; author: string | null; runs: number; succeeded: number; failed: number }
+
+/** Every saved version with how its real (non-test) runs went. */
+export const listVersions = (clientId: string, agentId: string) =>
+  withTenant(clientId, async (db) => (await db.query<AgentVersion>(
+    `SELECT v.version, v.snapshot, v.created_at, u.name AS author, coalesce(s.runs,0)::int AS runs, coalesce(s.succeeded,0)::int AS succeeded, coalesce(s.failed,0)::int AS failed
+       FROM agent_versions v LEFT JOIN users u ON u.id = v.created_by
+       LEFT JOIN (SELECT (agent_snapshot->>'version')::int AS version, count(*) AS runs, count(*) FILTER (WHERE status='SUCCEEDED') AS succeeded, count(*) FILTER (WHERE status='FAILED') AS failed
+                    FROM runs WHERE agent_id=$2 AND mode='live' GROUP BY 1) s ON s.version = v.version
+      WHERE v.client_id=$1 AND v.agent_id=$2 ORDER BY v.version DESC LIMIT 50`, [clientId, agentId])).rows);
+
+/** Makes an old version current by saving it again as a new one; history is never rewritten. */
+export async function restoreVersion(clientId: string, userId: string, agentId: string, version: number): Promise<void> {
+  const v = await withTenant(clientId, async (db) => (await db.query<{ snapshot: unknown }>(`SELECT snapshot FROM agent_versions WHERE client_id=$1 AND agent_id=$2 AND version=$3`, [clientId, agentId, version])).rows[0]);
+  if (!v) throw new Error("Version not found.");
+  await updateAgent(clientId, userId, agentId, v.snapshot);
 }
 
 export async function setAgentStatus(clientId: string, userId: string, id: string, status: "active" | "paused"): Promise<void> {

@@ -10,6 +10,8 @@ import { enqueueRun } from "./queue";
 import { executeTool, loadTools, schemaProblems, type ToolSpec } from "./tools";
 import { notifyApprovers } from "./notify";
 import { emitEvent } from "../webhooks/service";
+import { captureError } from "../ops/errors";
+import { withSpan } from "../ops/trace";
 import { assertCanStartRun, getCapacity, haltState, limitsFor, tokensBlocked } from "./capacity";
 import { evaluateToolCall, type MergedRules } from "./guardrails";
 import { daySpend, effectiveRules, toolUsage } from "./policies";
@@ -30,8 +32,10 @@ export interface Call {
 interface RunRow {
   id: string; agent_id: string; status: string; input: any; messages: any[]; calls: Call[];
   steps_count: number; cost_usd: number; agent_snapshot: AgentSnapshot;
-  created_by: string; mode: "live" | "dry_run"; tainted: boolean; revisions: number;
+  created_by: string; mode: "live" | "dry_run"; tainted: boolean; revisions: number; source: RunSource;
 }
+/** `eval` runs are started by the evaluation suite: always dry, never announced by webhook. */
+export type RunSource = "task" | "eval";
 
 const PREAMBLE = [
   "You are an autonomous agent operating inside a managed platform with human oversight.",
@@ -67,16 +71,26 @@ const save = (clientId: string, runId: string, patch: { messages?: any[]; calls?
       WHERE id=$1 AND client_id=$2 AND status NOT IN ('CANCELED','SUCCEEDED','FAILED')`,
     [runId, clientId, patch.messages ? JSON.stringify(patch.messages) : null, patch.calls ? JSON.stringify(patch.calls) : null, patch.status ?? null]));
 
+/** Grades the evaluation case behind a finished run. A grading problem must not affect the run. */
+async function settle(clientId: string, runId: string, source: RunSource): Promise<void> {
+  if (source !== "eval") return;
+  try {
+    const { settleEvalResult } = await import("../evals/service");
+    await settleEvalResult(clientId, runId);
+  } catch (e) { await captureError(e, { source: "worker", location: "eval-grading", clientId, extra: { run_id: runId } }); }
+}
+
 export async function failRun(clientId: string, runId: string, reason: string): Promise<void> {
   const changed = await withTenant(clientId, async (db) => {
-    const r = await db.query(`UPDATE runs SET status='FAILED', error=$3, finished_at=now(), locked_until=NULL
-                               WHERE id=$1 AND client_id=$2 AND status NOT IN ('SUCCEEDED','FAILED','CANCELED')`, [runId, clientId, reason.slice(0, 500)]);
+    const r = await db.query<{ source: RunSource }>(`UPDATE runs SET status='FAILED', error=$3, finished_at=now(), locked_until=NULL
+                               WHERE id=$1 AND client_id=$2 AND status NOT IN ('SUCCEEDED','FAILED','CANCELED') RETURNING source`, [runId, clientId, reason.slice(0, 500)]);
     if (r.rowCount) await db.query(`UPDATE approval_requests SET status='expired', decided_at=now(), decision_note='run failed' WHERE run_id=$1 AND status='pending'`, [runId]);
-    return !!r.rowCount;
+    return r.rows[0];
   });
   if (!changed) return;
   await logRunStep(clientId, runId, { kind: "system", status: "error", message: `Run failed: ${reason}` });
-  await emitEvent(clientId, "run.completed", { run_id: runId, status: "FAILED", error: reason.slice(0, 300) });
+  if (changed.source !== "eval") await emitEvent(clientId, "run.completed", { run_id: runId, status: "FAILED", error: reason.slice(0, 300) });
+  await settle(clientId, runId, changed.source);
 }
 
 async function claim(clientId: string, runId: string): Promise<{ run: RunRow } | { locked: boolean } | { capacity: true }> {
@@ -94,7 +108,7 @@ async function claim(clientId: string, runId: string): Promise<{ run: RunRow } |
       `UPDATE runs SET status = CASE WHEN status='QUEUED' THEN 'RUNNING' ELSE status END,
               started_at = coalesce(started_at, now()), locked_until = now() + interval '5 minutes'
         WHERE id=$1 AND client_id=$2 AND status IN ('QUEUED','RUNNING') AND (locked_until IS NULL OR locked_until < now())
-        RETURNING id, agent_id, status, input, messages, calls, steps_count, cost_usd::float, agent_snapshot, created_by, mode, tainted, revisions`, [runId, clientId]);
+        RETURNING id, agent_id, status, input, messages, calls, steps_count, cost_usd::float, agent_snapshot, created_by, mode, tainted, revisions, source`, [runId, clientId]);
     if (r.rows[0]) return { run: r.rows[0] };
     const held = await db.query(`SELECT 1 FROM runs WHERE id=$1 AND client_id=$2 AND status IN ('QUEUED','RUNNING') AND locked_until >= now()`, [runId, clientId]);
     return { locked: !!held.rowCount };
@@ -112,7 +126,12 @@ export async function advanceRun(clientId: string, runId: string): Promise<RunNe
   if ("capacity" in c) return { kind: "delay", delayMs: 3_000 + Math.floor(Math.random() * 4_000) }; // plan concurrency reached: queue politely
   if (!("run" in c)) return c.locked ? { kind: "delay", delayMs: 5_000 } : { kind: "done" };
   try {
-    return await step(clientId, c.run);
+    const { run } = c;
+    return await withSpan("agent.step", { "app.workspace_id": clientId, "app.run_id": runId, "app.agent_id": run.agent_id, "app.agent_version": run.agent_snapshot.version, "app.run_mode": run.mode }, async (span) => {
+      const next = await step(clientId, run);
+      span.setAttribute("app.next", next.kind);
+      return next;
+    });
   } finally {
     await release(clientId, runId).catch(() => undefined);
   }
@@ -155,12 +174,17 @@ async function step(clientId: string, run: RunRow): Promise<RunNext> {
   // Model turn
   const t0 = Date.now();
   const messages = run.messages.length ? run.messages : [firstMessage(run.input)];
-  const turn = await nextTurn({
+  const model = agent.model || MODEL;
+  const turn = await withSpan(`chat ${model}`, { "gen_ai.operation.name": "chat", "gen_ai.request.model": model }, async (span) => {
+    const t = await nextTurn({
     system: `${PREAMBLE}\n\n${agent.system_prompt}`.trim(),
-    model: agent.model || MODEL,
-    tools: [...tools.values()].map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema })),
+    model,
+    tools: [...tools.values()].map((x) => ({ name: x.name, description: x.description, input_schema: x.input_schema })),
     messages,
     runInput: run.input,
+    });
+    span.setAttributes({ "gen_ai.usage.input_tokens": t.usage.tokensIn, "gen_ai.usage.output_tokens": t.usage.tokensOut, "gen_ai.response.finish_reasons": [t.stopReason] });
+    return t;
   });
   const cost = llmCostUsd(turn.usage.tokensIn, turn.usage.tokensOut);
   const stepId = await logRunStep(clientId, run.id, {
@@ -201,7 +225,8 @@ async function finish(clientId: string, run: RunRow, messages: any[], answer: st
       WHERE id=$1 AND client_id=$2 AND status NOT IN ('CANCELED','SUCCEEDED','FAILED')`, [run.id, clientId, JSON.stringify(messages), result]));
   if (run.mode === "live") await recordBillableSafe({ clientId, kind: "task.run_succeeded", quantity: 1, ref: run.id, idempotencyKey: `task:run:${run.id}` });
   await audit({ clientId, actor: { type: "agent", id: run.agent_id }, action: run.mode === "dry_run" ? "run.succeeded_dry" : "run.succeeded", target: run.id });
-  await emitEvent(clientId, "run.completed", { run_id: run.id, agent_id: run.agent_id, status: "SUCCEEDED", mode: run.mode, result: result.slice(0, 2000) });
+  if (run.source !== "eval") await emitEvent(clientId, "run.completed", { run_id: run.id, agent_id: run.agent_id, status: "SUCCEEDED", mode: run.mode, result: result.slice(0, 2000) });
+  await settle(clientId, run.id, run.source);
   return { kind: "done" };
 }
 
@@ -254,7 +279,13 @@ async function processCalls(clientId: string, run: RunRow, tools: Map<string, To
     call.state = "running";
     await persist();
     let out;
-    try { out = await executeTool(clientId, spec, call.input); }
+    try {
+      out = await withSpan(`execute_tool ${call.name}`, { "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": call.name, "app.risk_tier": spec.tier }, async (span) => {
+        const r = await executeTool(clientId, spec, call.input);
+        span.setAttribute("app.tool_ok", r.ok);
+        return r;
+      });
+    }
     catch (e) { out = { ok: false, output: { error: (e as Error).message } }; }
     const p = present(rules, call.name, out.output, out.ok);
     call.result = { ok: p.ok, text: p.text };
@@ -360,11 +391,13 @@ async function processCalls(clientId: string, run: RunRow, tools: Map<string, To
 
 export async function startRun(i: {
   clientId: string; agentId: string; instruction: string; data?: unknown; mockScript?: unknown[];
-  actor: { type: "user" | "api_key" | "system"; id: string }; idempotencyKey?: string; dryRun?: boolean;
+  actor: { type: "user" | "api_key" | "system"; id: string }; idempotencyKey?: string; dryRun?: boolean; source?: RunSource;
 }): Promise<{ runId: string; created: boolean }> {
   const { assertCanRun } = await import("../billing/entitlements");
   await assertCanRun(i.clientId);
   await assertCanStartRun(i.clientId, !!i.dryRun);
+  const source = i.source ?? "task";
+  if (source === "eval" && !i.dryRun) throw new Error("Evaluations must be dry runs.");
   const instruction = i.instruction.trim();
   if (instruction.length < 3) throw new Error("Describe the task.");
   const out = await withTenant(i.clientId, async (db) => {
@@ -375,32 +408,33 @@ export async function startRun(i: {
     const { status: _s, ...snap } = a;
     const input = { instruction, ...(i.data !== undefined ? { data: i.data } : {}), ...(i.mockScript ? { mock_script: i.mockScript } : {}) };
     const r = await db.query<{ id: string; inserted: boolean }>(
-      `INSERT INTO runs (client_id, agent_id, agent_snapshot, input, idempotency_key, created_by_type, created_by, mode)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+      `INSERT INTO runs (client_id, agent_id, agent_snapshot, input, idempotency_key, created_by_type, created_by, mode, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
        ON CONFLICT (client_id, idempotency_key) DO UPDATE SET idempotency_key = runs.idempotency_key
        RETURNING id, (xmax = 0) AS inserted`,
-      [i.clientId, i.agentId, JSON.stringify(snap), JSON.stringify(input), i.idempotencyKey ?? null, i.actor.type, i.actor.id, i.dryRun ? "dry_run" : "live"]);
+      [i.clientId, i.agentId, JSON.stringify(snap), JSON.stringify(input), i.idempotencyKey ?? null, i.actor.type, i.actor.id, i.dryRun ? "dry_run" : "live", source]);
     return { runId: r.rows[0].id, created: r.rows[0].inserted };
   });
   if (out.created) {
     await audit({ clientId: i.clientId, actor: i.actor, action: "run.start", target: out.runId, meta: { agent: i.agentId } });
-    await emitEvent(i.clientId, "run.created", { run_id: out.runId, agent_id: i.agentId, mode: i.dryRun ? "dry_run" : "live" });
+    if (source !== "eval") await emitEvent(i.clientId, "run.created", { run_id: out.runId, agent_id: i.agentId, mode: i.dryRun ? "dry_run" : "live" });
     await enqueueRun(i.clientId, out.runId, { tag: "start" });
   }
   return out;
 }
 
 export async function cancelRun(clientId: string, runId: string, actor: { type: "user" | "api_key"; id: string }): Promise<boolean> {
-  const ok = await withTenant(clientId, async (db) => {
-    const r = await db.query(`UPDATE runs SET status='CANCELED', finished_at=now(), locked_until=NULL
-                               WHERE id=$1 AND client_id=$2 AND status IN ('QUEUED','RUNNING','AWAITING_APPROVAL')`, [runId, clientId]);
+  const row = await withTenant(clientId, async (db) => {
+    const r = await db.query<{ source: RunSource }>(`UPDATE runs SET status='CANCELED', finished_at=now(), locked_until=NULL
+                               WHERE id=$1 AND client_id=$2 AND status IN ('QUEUED','RUNNING','AWAITING_APPROVAL') RETURNING source`, [runId, clientId]);
     if (r.rowCount) await db.query(`UPDATE approval_requests SET status='expired', decided_at=now(), decision_note='run canceled' WHERE run_id=$1 AND status='pending'`, [runId]);
-    return !!r.rowCount;
+    return r.rows[0];
   });
-  if (ok) {
+  if (row) {
     await logRunStep(clientId, runId, { kind: "system", message: "Run canceled" });
     await audit({ clientId, actor, action: "run.cancel", target: runId });
-    await emitEvent(clientId, "run.completed", { run_id: runId, status: "CANCELED" });
+    if (row.source !== "eval") await emitEvent(clientId, "run.completed", { run_id: runId, status: "CANCELED" });
+    await settle(clientId, runId, row.source);
   }
-  return ok;
+  return !!row;
 }

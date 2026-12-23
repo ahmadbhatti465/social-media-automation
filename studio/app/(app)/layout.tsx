@@ -2,9 +2,12 @@ import Link from "next/link";
 
 import { logoutAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
-import { initials } from "@/lib/format";
+import { relative } from "@/lib/format";
 import { pendingApprovalCount, resolveClient } from "@/lib/queries";
 
+import { getOnboarding } from "@/lib/onboarding";
+import { platformLevel } from "@/lib/platform/admin";
+import { can } from "@/lib/rbac";
 import { listPendingApprovals } from "@/lib/runtime/approvals";
 import { Nav, type NavItem } from "./nav";
 import QueryToasts from "../query-toasts";
@@ -17,7 +20,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const pending = await pendingApprovalCount(client.id);
   const runtimePending = (await listPendingApprovals(client.id).catch(() => [])).length;
 
+  // Navigation extras must never take the whole app down.
+  const [setup, operator] = await Promise.all([
+    can(user.role, "manage_agents") && !user.support ? getOnboarding(client.id).catch(() => null) : null,
+    user.support ? null : platformLevel(user.id).catch(() => null),
+  ]);
+
   const items: NavItem[] = [
+    ...(setup && !setup.complete && !setup.dismissed ? [{ href: "/onboarding", label: "Get started", icon: "zap" as const, count: setup.remaining }] : []),
     { href: "/", label: "Overview", icon: "overview" },
     { href: "/command-center", label: "Command Center", icon: "zap" },
     { href: "/agents", label: "Agents", icon: "sparkles" },
@@ -30,6 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/competitors", label: "Competitors", icon: "target" },
     { href: "/analytics", label: "Analytics", icon: "analytics" },
     { href: "/settings", label: "Settings", icon: "settings" },
+    ...(operator ? [{ href: "/admin", label: "Platform admin", icon: "alert-circle" as const }] : []),
   ];
 
   return (
@@ -37,7 +48,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Sidebar user={user} client={client} pending={pending} items={items} />
 
       <main className="main">
-        <div className="content">{children}</div>
+        <div className="content">
+          {user.support ? (
+            <div className="notice notice-warn row" role="status" style={{ justifyContent: "space-between", marginBottom: 16 }}>
+              <span>{user.support.active
+                ? <>Support session: viewing <strong>{user.support.workspace}</strong>, read-only. It ends {relative(user.support.expires_at)}. The customer can see this in their audit log.</>
+                : "Your support session has ended. Leave it to make changes again."}</span>
+              <form action="/api/support/end" method="post"><button className="btn btn-sm" type="submit">Leave support session</button></form>
+            </div>
+          ) : null}
+          {children}
+        </div>
       </main>
 
       <CommandPalette items={items} />

@@ -3,6 +3,9 @@ import type { NextRequest } from "next/server";
 
 import { validateEnv } from "@/lib/env";
 
+/** Same value as SUPPORT_COOKIE in lib/platform/support.ts, which needs Node and can't be imported here. */
+const SUPPORT_COOKIE = "rea_support";
+
 /**
  * Validate production environment on the first request. Fails fast in
  * production when required secrets are missing or dev/mock mode is left on.
@@ -23,6 +26,12 @@ export function middleware(request: NextRequest) {
         { status: 503 },
       );
     }
+  }
+
+  // Support sessions are read-only. Refusing every write here covers all server actions and
+  // routes, including ones added later, without relying on each to check.
+  if (request.cookies.has(SUPPORT_COOKIE) && !["GET", "HEAD", "OPTIONS"].includes(request.method) && request.nextUrl.pathname !== "/api/support/end") {
+    return NextResponse.json({ error: "This is a read-only support session. End it to make changes." }, { status: 403 });
   }
 
   return NextResponse.next();

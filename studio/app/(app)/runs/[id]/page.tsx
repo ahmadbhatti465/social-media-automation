@@ -15,6 +15,7 @@ const ACTIVE = ["QUEUED", "RUNNING", "AWAITING_APPROVAL"];
 
 export default async function RunPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const user = await requireUser();
   const client = await resolveClient(user);
   const data = await withTenant(client.id, async (db) => {

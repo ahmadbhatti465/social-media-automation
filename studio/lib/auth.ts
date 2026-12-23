@@ -11,6 +11,7 @@ import {
   validatePassword,
   verifyPassword,
 } from "./password";
+import { activeSupportSession, SUPPORT_COOKIE, SUPPORT_MINUTES } from "./platform/support";
 import type { SessionUser } from "./types";
 
 const COOKIE = "rea_session";
@@ -51,7 +52,8 @@ export function readSessionToken(token: string): string | null {
   return userId;
 }
 
-export async function getSessionUser(): Promise<SessionUser | null> {
+/** The person who signed in, ignoring any support session. */
+export async function getRealUser(): Promise<SessionUser | null> {
   const store = await cookies();
   const token = store.get(COOKIE)?.value;
   if (!token) return null;
@@ -63,6 +65,21 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     [userId],
   );
   return user;
+}
+
+/**
+ * Who the app should act as. During a support session a platform operator sees
+ * the customer's workspace as a viewer; middleware.ts also refuses all writes.
+ */
+export async function getSessionUser(): Promise<SessionUser | null> {
+  const user = await getRealUser();
+  if (!user) return null;
+  const token = (await cookies()).get(SUPPORT_COOKIE)?.value;
+  if (!token) return user;
+  const s = await activeSupportSession(token, user.id);
+  // The cookie outlived its session: writes stay blocked until it is cleared, so say so.
+  if (!s) return { ...user, support: { active: false, workspace: "", expires_at: "" } };
+  return { ...user, role: "viewer", client_id: s.client_id, support: { active: true, workspace: s.client_name, expires_at: s.expires_at } };
 }
 
 export async function requireUser(): Promise<SessionUser> {
@@ -87,7 +104,10 @@ export async function requireRole(min: RoleName): Promise<SessionUser> {
 export async function setSessionCookie(userId: string): Promise<void> {
   const store = await cookies();
   store.set(COOKIE, createSessionToken(userId), sessionCookieOptions());
+  store.delete(SUPPORT_COOKIE);
 }
+
+export const supportCookieOptions = () => ({ ...sessionCookieOptions(), maxAge: SUPPORT_MINUTES * 60 });
 
 export function sessionCookieOptions() {
   return {
@@ -103,6 +123,7 @@ export function sessionCookieOptions() {
 export async function clearSessionCookie(): Promise<void> {
   const store = await cookies();
   store.delete(COOKIE);
+  store.delete(SUPPORT_COOKIE);
 }
 
 // ── account creation + sign-in ─────────────────────────────────────────────

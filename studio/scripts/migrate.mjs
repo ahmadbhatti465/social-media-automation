@@ -39,7 +39,12 @@ if (!url) {
   console.error("✗ set MIGRATION_DATABASE_URL or DATABASE_URL");
   process.exit(1);
 }
-const sum = (s) => createHash("sha256").update(s).digest("hex");
+const hash = (s) => createHash("sha256").update(s).digest("hex");
+// Git may check files out with CRLF on Windows; that is not a change to the migration.
+const lf = (s) => s.replace(/\r\n/g, "\n");
+const sum = (s) => hash(lf(s));
+// Databases migrated before this normalisation may hold the hash of the CRLF form.
+const same = (stored, s) => stored === sum(s) || stored === hash(lf(s).replace(/\n/g, "\r\n"));
 
 const client = new pg.Client({ connectionString: url });
 try {
@@ -54,7 +59,7 @@ try {
   const applied = new Map((await client.query("SELECT version, checksum FROM schema_migrations")).rows.map((r) => [r.version, r.checksum]));
 
   const baseline = readFileSync(join(root, "db", "schema.sql"), "utf8");
-  if (applied.get("0000_baseline") !== sum(baseline)) {
+  if (!same(applied.get("0000_baseline"), baseline)) {
     console.log("→ applying baseline db/schema.sql");
     await client.query("BEGIN");
     await client.query(baseline);
@@ -70,7 +75,7 @@ try {
     const body = readFileSync(join(dir, f), "utf8");
     const prev = applied.get(f);
     if (prev) {
-      if (prev !== sum(body)) throw new Error(`migration ${f} was modified after being applied`);
+      if (!same(prev, body)) throw new Error(`migration ${f} was modified after being applied`);
       continue;
     }
     console.log(`→ applying ${f}`);

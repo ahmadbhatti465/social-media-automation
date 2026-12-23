@@ -1,5 +1,6 @@
 import { checkApiAuth, authenticatedKeyId, authenticatedTenant } from "../api-tenant";
 import type { Scope } from "../api-keys";
+import { captureError } from "../ops/errors";
 import { rateLimit } from "../rate-limit";
 
 export const apiError = (status: number, code: string, message: string, headers?: HeadersInit) =>
@@ -40,6 +41,7 @@ export function mapError(e: unknown): Response {
   if (/limit|Too many open|halted|paused/i.test(m)) return apiError(409, "capacity_or_state", m);
   if (/Describe the task|invalid/i.test(m)) return apiError(422, "invalid_request", m);
   console.error("[public-api]", m);
+  void captureError(e, { source: "api", location: "public-api" });
   return apiError(500, "server_error", "internal error");
 }
 

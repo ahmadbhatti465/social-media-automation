@@ -16,6 +16,7 @@ const STATUS_BADGE: Record<string, string> = { SUCCEEDED: "badge-ok", FAILED: "b
 
 export default async function AgentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const sp = await searchParams;
   const user = await requireUser();
   const client = await resolveClient(user);
@@ -24,7 +25,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   const [custom, runs] = await Promise.all([
     listHttpTools(client.id),
     withTenant(client.id, async (db) => (await db.query<{ id: string; status: string; input: { instruction?: string }; created_at: string; cost_usd: number }>(
-      `SELECT id, status, input, created_at, cost_usd::float FROM runs WHERE agent_id=$1 AND client_id=$2 ORDER BY created_at DESC LIMIT 15`, [id, client.id])).rows),
+      `SELECT id, status, input, created_at, cost_usd::float FROM runs WHERE agent_id=$1 AND client_id=$2 AND source='task' ORDER BY created_at DESC LIMIT 15`, [id, client.id])).rows),
   ]);
   const allTools = [...BUILTIN_TOOL_NAMES, ...custom.map((t) => t.name)];
   const canManage = can(user.role, "manage_agents");
@@ -34,6 +35,8 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
       <div className="page-head animate-in delay-75">
         <div><h1>{agent.name}</h1><p>{agent.description || `${agent.template} · version ${agent.version}`}</p></div>
         <div className="row" style={{ gap: 8 }}>
+          <Link className="btn btn-ghost" href={`/agents/${id}/evals`}>Evaluations</Link>
+          <Link className="btn btn-ghost" href={`/agents/${id}/versions`}>Versions</Link>
           {canManage ? <form action={toggleAgentAction}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value={agent.status === "active" ? "paused" : "active"} /><button className="btn btn-ghost" type="submit">{agent.status === "active" ? "Pause agent" : "Resume agent"}</button></form> : null}
         </div>
       </div>

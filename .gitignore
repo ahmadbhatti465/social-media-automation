@@ -12,7 +12,8 @@ coverage/
 *.tsbuildinfo
 
 # runtime artifacts
-media/
+/media/
+/studio/media/
 .data/
 backups/
 *.log

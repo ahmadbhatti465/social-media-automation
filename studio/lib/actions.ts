@@ -20,6 +20,7 @@ import { rateLimit, resetRateLimit } from "./rate-limit";
 import * as content from "./content";
 import { sql } from "./db";
 import { sendEmail } from "./email";
+import { shouldOnboard } from "./onboarding";
 import * as leads from "./leads";
 import * as listings from "./listings";
 import { getLead, resolveClient } from "./queries";
@@ -406,7 +407,8 @@ export async function loginAction(fd: FormData): Promise<void> {
 
   await resetRateLimit(`login:id:${ip}:${email}`);
   await setSessionCookie(result.user.id);
-  redirect("/");
+  // A setup check that fails must not stop someone from signing in.
+  redirect((await shouldOnboard(result.user).catch(() => false)) ? "/onboarding" : "/");
 }
 
 /**

@@ -260,6 +260,27 @@ backup is a rumor.
 
 - **Studio**: `GET /api/v1/health` returns DB status, row counts, mock/live mode,
   storage mode, and latency. Compose uses it as the container healthcheck.
+- **Platform console**: `/admin` shows every workspace, open errors and the job
+  queues. Give yourself access from the server; the app itself cannot:
+
+  ```bash
+  npm run platform:admin -- grant you@example.com admin   # or: support
+  npm run platform:admin -- list
+  ```
+
+  `support` can look, resolve errors and open a support session. `admin` can also
+  suspend a workspace, requeue a run and control queues. Everything is recorded
+  in the operator log.
+- **Support sessions** open a customer's workspace read-only for 30 minutes and
+  need a reason. The customer sees the session and the reason in their audit log.
+- **Errors** from the web app, API and worker are grouped at `/admin/errors`, with
+  credentials and personal data removed, and kept for `ERROR_RETENTION_DAYS`.
+  Set `SENTRY_DSN` to also send the scrubbed copy to Sentry, for alerts.
+- **Traces**: set `OTEL_EXPORTER_OTLP_ENDPOINT` to any OpenTelemetry collector. A
+  trace follows a run from the web request through the queue to each model and
+  tool call. It holds ids, names and token counts, never prompts or tool data.
+- **Queues**: `no worker running` at `/admin/queues` means agents are not moving.
+  Start the `worker` service.
 - **n8n**: Settings → Executions. Workflow `13 - Ops: error alert` posts failures
   to `OPS_ALERT_WEBHOOK`.
 - **Disk**: media grows with every render. Alert at 70% and prune rejected/failed

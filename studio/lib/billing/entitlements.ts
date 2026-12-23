@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 
+import { one } from "../db";
 import { withTenant } from "../tenant";
 import {
   ENTITLING_STATUSES, evaluateAccess, periodFor, type Access, type Period,
@@ -59,13 +60,16 @@ export const getBillingState = (clientId: string) => withTenant(clientId, (db) =
 
 /** Throws a user-readable error when this tenant may not start/continue agent work. */
 export async function assertCanRun(clientId: string): Promise<void> {
-  if (!billingEnforced()) return;
-  const s = await getBillingState(clientId);
-  if (!s.access.canRun) throw new Error(s.access.reason);
+  const a = await canRun(clientId);
+  if (!a.canRun) throw new Error(a.reason);
 }
 
 /** Non-throwing variant for the worker. */
 export async function canRun(clientId: string): Promise<Access> {
-  if (!billingEnforced()) return { canRun: true, code: "ok", reason: "" };
+  if (!billingEnforced()) {
+    // Suspending a workspace must work even where billing is switched off.
+    const status = (await one<{ status: string }>(`SELECT status FROM clients WHERE id=$1`, [clientId]))?.status ?? "missing";
+    return status === "active" ? { canRun: true, code: "ok", reason: "" } : { canRun: false, code: "workspace", reason: `Workspace is ${status}.` };
+  }
   return (await getBillingState(clientId)).access;
 }
