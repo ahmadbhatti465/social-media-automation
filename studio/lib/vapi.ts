@@ -1,4 +1,5 @@
 import { prompt } from "./prompts";
+import { tSql } from "./tenant";
 import type { Client, Lead } from "./types";
 
 const API = "https://api.vapi.ai";
@@ -7,7 +8,10 @@ const APP_URL = (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, 
 
 export const VAPI_MOCK = process.env.MOCK_MODE === "true" || !KEY;
 
-const WEBHOOK = `${APP_URL}/api/webhooks/vapi`;
+// Audit H5: this must match the route that actually handles Vapi tool calls and
+// end-of-call reports (app/api/v1/calls/webhook). The old /api/webhooks/vapi
+// path 404'd, so bookings, DNC opt-outs and reports were silently lost.
+const WEBHOOK = `${APP_URL}/api/v1/calls/webhook`;
 
 const TOOLS = [
   {
@@ -79,7 +83,7 @@ export async function assistantPayload(client: Client): Promise<Record<string, u
     `\n\nBUSINESS\n${client.name} · ${client.brokerage} · Lic. ${client.license_no}\nOffer: ${client.offer}\nMarket: ${client.brand_json?.city ?? ""}\n`;
 
   return {
-    name: `${client.name} — Assistant`,
+    name: `${client.name} Assistant`,
     firstMessage: `Hi, this is an AI assistant calling on behalf of ${client.name}. Is now an okay time?`,
     model: {
       provider: "openai",
@@ -102,7 +106,11 @@ export async function assistantPayload(client: Client): Promise<Record<string, u
 export async function ensureAssistant(client: Client): Promise<string> {
   if (VAPI_MOCK) return `mock-assistant-${client.slug}`;
 
-  const existing = (client.brand_json?.vapi_assistant_id as string) || process.env.VAPI_ASSISTANT_ID;
+  // Audit H5: each tenant gets its own assistant, carrying its own name, prompt,
+  // licence and webhook secret. The id is persisted on the client so we reuse
+  // (and update) it rather than minting a new assistant on every call, and we no
+  // longer share one global VAPI_ASSISTANT_ID across every workspace.
+  const existing = (client.brand_json?.vapi_assistant_id as string) || "";
   const payload = await assistantPayload(client);
 
   if (existing) {
@@ -112,6 +120,7 @@ export async function ensureAssistant(client: Client): Promise<string> {
       body: JSON.stringify(payload),
     });
     if (res.ok) return existing;
+    // A stale/deleted id (404) falls through to create a fresh one below.
   }
 
   const res = await fetch(`${API}/assistant`, {
@@ -121,7 +130,19 @@ export async function ensureAssistant(client: Client): Promise<string> {
   });
   if (!res.ok) throw new Error(`Vapi assistant failed: ${res.status} ${await res.text()}`);
   const data = (await res.json()) as { id: string };
+  await persistAssistantId(client.id, data.id);
   return data.id;
+}
+
+/** Stores the per-tenant assistant id on the client's brand_json (tenant-scoped). */
+async function persistAssistantId(clientId: string, assistantId: string): Promise<void> {
+  await tSql(
+    clientId,
+    `UPDATE clients
+        SET brand_json = jsonb_set(coalesce(brand_json, '{}'::jsonb), '{vapi_assistant_id}', to_jsonb($2::text), true)
+      WHERE id = $1`,
+    [clientId, assistantId],
+  );
 }
 
 export async function startCall(

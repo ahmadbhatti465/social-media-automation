@@ -22,7 +22,12 @@
 		-Server
 	}
 
-	reverse_proxy studio:3000
+	# Audit H3: the app rate-limits and locks out by client IP, so the edge must
+	# be the only source of the IP. Overwrite X-Real-IP with the true remote and
+	# drop any client-supplied value so it cannot be spoofed to evade lockout.
+	reverse_proxy studio:3000 {
+		header_up X-Real-IP {remote_host}
+	}
 }
 
 # ── n8n editor + webhooks ───────────────────────────────────────────

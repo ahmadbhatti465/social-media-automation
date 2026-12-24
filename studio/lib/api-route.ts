@@ -18,7 +18,7 @@ export async function clientFor(
   if (pinned) {
     const own = await one<Client>(`SELECT * FROM clients WHERE id = $1`, [pinned]);
     if (!own) throw new Error("workspace not found");
-    return own;
+    return assertActive(own);
   }
 
   const url = new URL(req.url);
@@ -31,7 +31,7 @@ export async function clientFor(
 
   if (slug) {
     const found = await one<Client>(`SELECT * FROM clients WHERE slug = $1`, [slug]);
-    if (found) return found;
+    if (found) return assertActive(found);
   }
 
   const first = await one<Client>(
@@ -39,6 +39,16 @@ export async function clientFor(
   );
   if (!first) throw new Error("no client configured — run the seed");
   return first;
+}
+
+/**
+ * Audit finding H6: a suspended (paused/churned) workspace must not act through
+ * the automation API. Interactive spend is gated separately by assertCanRun /
+ * guardLegacySpend; this closes the same gate at the API-key / slug boundary.
+ */
+function assertActive(c: Client): Client {
+  if (c.status !== "active") throw new Error(`workspace is ${c.status}`);
+  return c;
 }
 
 /** Turns a thrown error into a 400 with a readable message (never a stack). */
