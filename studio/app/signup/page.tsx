@@ -39,7 +39,7 @@ export default async function SignupPage({
           Your workspace, ready in a minute. <em>Your rules, from day one.</em>
         </>
       }
-      sub="Create your Studio account to run content, listings, leads and calls from one place — with a human approving every post."
+      sub="Create your Studio account to run content, listings, leads and calls from one place, with a human approving every post."
       bullets={[
         "A private workspace scoped to your brokerage.",
         "Your brand voice, market and content pillars saved on day one.",

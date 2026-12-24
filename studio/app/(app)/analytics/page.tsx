@@ -75,7 +75,7 @@ export default async function AnalyticsPage({
       </div>
 
       <p className="tiny faint" style={{ marginTop: 20 }}>
-        All totals come from the database — nothing is estimated or generated.
+        All totals come from the database. Nothing is estimated or generated.
       </p>
     </>
   );

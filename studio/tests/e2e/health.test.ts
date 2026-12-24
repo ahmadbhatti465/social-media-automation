@@ -4,7 +4,7 @@ import test from "node:test";
 import { GET } from "../../app/api/v1/health/route";
 
 test("health endpoint returns a shaped response (503 when DB unavailable)", async () => {
-  const res = await GET();
+  const res = await GET(new Request("http://localhost/api/v1/health"));
   const body = await res.json();
 
   // Without a test database, the DB query fails and health returns 503.

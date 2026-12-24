@@ -50,9 +50,9 @@ export default async function DashboardPage() {
       <div className="page-head animate-in delay-75">
         <div>
           <h1>Good {timeOfDay()}, {user.name?.split(" ")[0] || "there"}</h1>
-          <p>
-            Here is what the system did this week — and what needs your attention.
-          </p>
+            <p>
+              The system did this much this week. Here is what needs your attention.
+            </p>
         </div>
         <div className="actions">
           <Link className="btn btn-ripple" href="/listings/new">

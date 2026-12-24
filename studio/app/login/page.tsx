@@ -67,7 +67,7 @@ export default async function LoginPage({
             <span>
               {mode === "link"
                 ? "If that email has an account, the sign-in link is on its way."
-                : "Check your inbox — the sign-in link is on its way."}
+                : "Check your inbox. The sign-in link is on its way."}
             </span>
           </div>
         ) : null}
@@ -159,7 +159,7 @@ export default async function LoginPage({
         {DEV_MODE ? (
           <>
             <p className="tiny faint login-dev-note">
-              In mock mode the one-time link signs you in immediately — no email is
+              In mock mode the one-time link signs you in immediately. No email is
               sent.
             </p>
             <div className="login-demo">

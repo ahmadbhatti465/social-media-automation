@@ -32,3 +32,4 @@ Thumbs.db
 # docker
 pgdata/
 miniodata/
+tl2/

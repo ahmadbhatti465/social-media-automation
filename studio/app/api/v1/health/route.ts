@@ -1,4 +1,4 @@
-import { json } from "@/lib/api-auth";
+import { checkApiKey, json } from "@/lib/api-auth";
 import { sql } from "@/lib/db";
 import { MOCK_MODE } from "@/lib/ai";
 import { purgeExpiredLoginTokens } from "@/lib/auth";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 // this endpoint every 15s, so we throttle the cleanup).
 let lastLoginTokenPurge = 0;
 
-export async function GET() {
+export async function GET(req: Request) {
   const started = Date.now();
   let db = "ok";
   let counts: Record<string, number> = {};
@@ -44,7 +44,8 @@ export async function GET() {
       pending_approval: Number(row?.pending ?? 0),
     };
   } catch (err) {
-    db = err instanceof Error ? err.message : "error";
+    console.error("[health] db check failed:", err);
+    db = "error";
     status = 503;
   }
 
@@ -53,7 +54,8 @@ export async function GET() {
       ok: status === 200,
       service: "rea-studio",
       db,
-      counts,
+      // Business counts are only for callers holding the API key.
+      ...(checkApiKey(req) === null && process.env.STUDIO_API_KEY ? { counts } : {}),
       mode: MOCK_MODE ? "mock" : "live",
       storage: storageMode(),
       latency_ms: Date.now() - started,

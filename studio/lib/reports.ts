@@ -47,7 +47,7 @@ export async function sendWeeklyReport(
   const report = await weeklyReport(client.id);
   await sendEmail({
     to,
-    subject: `${client.name} — your week at a glance`,
+    subject: `${client.name}: your week at a glance`,
     html: weeklyEmailHtml(client, report),
     text: `${report.leads_total} leads, ${report.appointments_booked} appointments, ${report.assets_published} assets published.`,
   });

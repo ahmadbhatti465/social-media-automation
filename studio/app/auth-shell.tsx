@@ -19,7 +19,7 @@ const DEFAULT_HEADLINE = (
 
 const DEFAULT_BULLETS = [
   "A single queue for every draft, from reel to email.",
-  "Launch kits rendered from the facts you enter — not guesswork.",
+  "Launch kits rendered from the facts you enter, not guesswork.",
   "Compliance checked before anything can be approved.",
 ];
 
@@ -30,7 +30,7 @@ const DEFAULT_BULLETS = [
 export default function AuthShell({
   children,
   headline = DEFAULT_HEADLINE,
-  sub = "Content, listing launch kits, speed-to-lead and an AI caller — all in one calm workspace, with a human signing off on every post.",
+  sub = "Content, listing launch kits, speed-to-lead and an AI caller, all in one calm workspace, with a human signing off on every post.",
   bullets = DEFAULT_BULLETS,
   note = "Fair Housing and TCPA gates are enforced on every asset.",
   footer,

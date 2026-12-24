@@ -282,7 +282,7 @@ export default async function ContentDetailPage({
             <div className="small muted">
               {item.scheduled_at
                 ? `Scheduled for ${fmtDateTime(item.scheduled_at)}`
-                : "Not scheduled — approving posts immediately."}
+                : "Not scheduled. Approving posts immediately."}
             </div>
           </div>
 

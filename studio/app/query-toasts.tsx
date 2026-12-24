@@ -17,6 +17,12 @@ interface ParamToast {
 
 const PARAM_TOASTS: ParamToast[] = [
   {
+    param: "competitor",
+    kind: "ok",
+    title: (v) => (v === "ran" ? "Competitor report updated" : v === "added" ? "Competitor added" : "Competitor removed"),
+    detail: (v) => (v === "ran" ? "Ranking and suggestions are fresh. New drafts are in Approvals." : ""),
+  },
+  {
     param: "approved",
     kind: "ok",
     title: () => "Approved",
@@ -69,7 +75,7 @@ const PARAM_TOASTS: ParamToast[] = [
     param: "kit",
     kind: "ok",
     title: () => "Kit generated",
-    detail: () => "Queued for approval — nothing posts automatically.",
+    detail: () => "Queued for approval. Nothing posts automatically.",
   },
   {
     param: "report",
