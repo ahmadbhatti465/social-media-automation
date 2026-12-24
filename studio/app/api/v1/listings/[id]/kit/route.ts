@@ -16,16 +16,17 @@ export async function POST(
 ) {
   const denied = await checkApiAuth(req, "write");
   if (denied) return denied;
+  const { id } = await params;
+  const body = await readJson<{ client?: string }>(req);
+  let clientId = "";
   try {
-    const { id } = await params;
-    const body = await readJson<{ client?: string }>(req);
     const client = await clientFor(req, body.client || null);
+    clientId = client.id;
     const result = await generateKit(client, id);
     return json({ listing_id: id, ...result });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    const { id } = await params;
-    await markKitFailed(id, message).catch(() => {});
+    if (clientId) await markKitFailed(id, clientId, message).catch(() => {});
     return apiError(err);
   }
 }

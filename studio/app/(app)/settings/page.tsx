@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { saveSettingsAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
-import { many } from "@/lib/db";
+import { tMany } from "@/lib/tenant";
 import { resolveClient } from "@/lib/queries";
 import { can } from "@/lib/rbac";
 import { Shield, Lock, CreditCard, Globe, ChevronRight } from "../components/icons";
@@ -20,7 +20,8 @@ export default async function SettingsPage({
   const client = await resolveClient(user);
   const sp = await searchParams;
 
-  const accounts = await many<{ platform: string; handle: string; status: string }>(
+  const accounts = await tMany<{ platform: string; handle: string; status: string }>(
+    client.id,
     `SELECT platform, handle, status FROM social_accounts WHERE client_id = $1`,
     [client.id],
   );

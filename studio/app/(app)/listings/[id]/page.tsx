@@ -20,9 +20,9 @@ export default async function ListingDetailPage({
   const client = await resolveClient(user);
   const { id } = await params;
   const sp = await searchParams;
-  const listing = await getListing(id);
+  const listing = await getListing(id, client.id);
   if (!listing || listing.client_id !== client.id) notFound();
-  const kit = await getListingKit(id);
+  const kit = await getListingKit(id, client.id);
 
   const assets = (kit?.assets || {}) as {
     carousel?: string[];
@@ -71,7 +71,7 @@ export default async function ListingDetailPage({
             ) : (
               <div className="media-placeholder" style={{ height: 320, padding: 0 }}>
                 <ImagePlus size={28} style={{ opacity: 0.45, marginBottom: 10, display: "block" }} />
-                <span>No photos yet — the kit needs at least three.</span>
+                <span>No photos yet. The kit needs at least three.</span>
               </div>
             )}
           </div>

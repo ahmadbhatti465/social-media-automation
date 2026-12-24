@@ -15,7 +15,7 @@ export async function POST(
   try {
     const { id } = await params;
     const client = await clientFor(req);
-    const lead = requireFound(await getLead(id), "lead");
+    const lead = requireFound(await getLead(id, client.id), "lead");
     if (lead.client_id !== client.id) throw new Error("lead does not belong to client");
     const scored = await scoreLead(client, lead);
     return json({ lead: scored });

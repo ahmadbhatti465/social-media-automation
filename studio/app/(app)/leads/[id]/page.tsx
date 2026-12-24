@@ -25,11 +25,11 @@ export default async function LeadDetailPage({
   const client = await resolveClient(user);
   const { id } = await params;
   const sp = await searchParams;
-  const lead = await getLead(id);
+  const lead = await getLead(id, client.id);
   if (!lead || lead.client_id !== client.id) notFound();
 
   const [events, appointments] = await Promise.all([
-    listLeadEvents(lead.id),
+    listLeadEvents(lead.id, client.id),
     listAppointments(client.id),
   ]);
   const mine = appointments.filter((a) => a.lead_id === lead.id);

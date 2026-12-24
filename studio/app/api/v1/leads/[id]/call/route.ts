@@ -16,7 +16,7 @@ export async function POST(
     const { id } = await params;
     const body = await readJson<{ client?: string }>(req);
     const client = await clientFor(req, body.client || null);
-    const lead = requireFound(await getLead(id), "lead");
+    const lead = requireFound(await getLead(id, client.id), "lead");
     if (lead.client_id !== client.id) throw new Error("lead does not belong to client");
     if (!lead.phone) throw new Error("lead has no phone number");
 
