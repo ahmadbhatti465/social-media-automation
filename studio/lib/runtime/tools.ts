@@ -1,6 +1,5 @@
 import { decryptSecret } from "../crypto";
 import { sendEmail } from "../email";
-import { many } from "../db";
 import { withTenant } from "../tenant";
 import type { RiskTier } from "../agents/risk";
 import { assertSafeUrl, fillPath, MAX_RESPONSE_BYTES, readCapped, resolveAndCheck, validateInput } from "./safe-http";
@@ -18,7 +17,36 @@ export interface ToolOutcome { ok: boolean; output: unknown }
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const BUILTIN: Record<string, ToolSpec & { run: (input: any) => Promise<ToolOutcome> }> = {
+/** Context every builtin tool receives: the tenant it is running for. */
+interface ToolRunCtx { clientId: string }
+
+/**
+ * Audit M7: the agent's send_email tool may only reach addresses the workspace
+ * already knows (its leads / database contacts) or domains explicitly allow-listed
+ * via OUTBOUND_EMAIL_ALLOWED_DOMAINS. This stops an agent (or a prompt-injected
+ * one) from using the platform's mail reputation to spam or exfiltrate to
+ * arbitrary third parties. Fails closed on any lookup error.
+ */
+async function recipientsAllowed(clientId: string, emails: string[]): Promise<boolean> {
+  if (process.env.MOCK_MODE === "true") return true; // local/dev/tests don't actually send
+  const allowDomains = (process.env.OUTBOUND_EMAIL_ALLOWED_DOMAINS || "")
+    .split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const needContact = emails
+    .map((e) => e.toLowerCase())
+    .filter((e) => !allowDomains.includes(e.split("@")[1] || ""));
+  if (!needContact.length) return true;
+  try {
+    const known = await withTenant(clientId, async (db) => (await db.query<{ e: string }>(
+      `SELECT lower(email) e FROM leads WHERE client_id=$1 AND lower(email)=ANY($2)
+       UNION SELECT lower(email) e FROM database_contacts WHERE client_id=$1 AND lower(email)=ANY($2)`,
+      [clientId, needContact])).rows.map((r) => r.e));
+    return needContact.every((e) => known.includes(e));
+  } catch {
+    return false; // fail closed
+  }
+}
+
+const BUILTIN: Record<string, ToolSpec & { run: (input: any, ctx: ToolRunCtx) => Promise<ToolOutcome> }> = {
   current_time: {
     name: "current_time", kind: "builtin", tier: "LOW",
     description: "Returns the current date and time in UTC (ISO 8601).",
@@ -36,8 +64,11 @@ const BUILTIN: Record<string, ToolSpec & { run: (input: any) => Promise<ToolOutc
         body: { type: "string", maxLength: 5000 },
       },
     },
-    run: async (i: { to: string[]; subject: string; body: string }) => {
+    run: async (i: { to: string[]; subject: string; body: string }, ctx: ToolRunCtx) => {
       if (!i.to.length || i.to.length > 5 || !i.to.every((e) => EMAIL_RE.test(e))) return { ok: false, output: { error: "1-5 valid recipient addresses are required" } };
+      if (!(await recipientsAllowed(ctx.clientId, i.to))) {
+        return { ok: false, output: { error: "recipient not permitted: email a known contact of this workspace, or a domain in OUTBOUND_EMAIL_ALLOWED_DOMAINS" } };
+      }
       const r = await sendEmail({ to: i.to, subject: i.subject, text: i.body, html: `<p>${esc(i.body).replace(/\n/g, "<br>")}</p>` });
       return { ok: true, output: { id: r.id, mode: r.mode } };
     },
@@ -64,14 +95,15 @@ export async function loadTools(clientId: string, allow: string[]): Promise<Map<
 }
 
 export const listHttpTools = (clientId: string) =>
-  many<{ name: string; description: string; risk_tier: string }>(`SELECT name, description, risk_tier FROM http_tools WHERE client_id=$1 ORDER BY name`, [clientId]);
+  withTenant(clientId, async (db) => (await db.query<{ name: string; description: string; risk_tier: string }>(
+    `SELECT name, description, risk_tier FROM http_tools WHERE client_id=$1 ORDER BY name`, [clientId])).rows);
 
 export function schemaProblems(spec: ToolSpec, input: unknown): string[] {
   return validateInput(spec.input_schema, input);
 }
 
 export async function executeTool(clientId: string, spec: ToolSpec, input: any): Promise<ToolOutcome> {
-  if (spec.kind === "builtin") return BUILTIN[spec.name].run(input);
+  if (spec.kind === "builtin") return BUILTIN[spec.name].run(input, { clientId });
   return runHttpTool(clientId, spec.httpToolId!, input ?? {});
 }
 

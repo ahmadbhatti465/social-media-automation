@@ -17,11 +17,32 @@ export function isPrivateIp(ip: string): boolean {
   if (net.isIPv6(ip)) {
     const v = ip.toLowerCase();
     if (v === "::1" || v === "::") return true;
-    const mapped = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateIp(mapped[1]);
+    // Canonicalise any IPv4 embedded in the IPv6 address and re-check it, so a
+    // mapped/compat form cannot smuggle a private v4 target past the v4 rules.
+    const embedded = embeddedIpv4(v);
+    if (embedded) return isPrivateIp(embedded);
+    // Unique-local (fc/fd), link-local (fe80::/10 → fe8/fe9/fea/feb),
+    // multicast (ff), and the unspecified/loopback handled above.
     return v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe8") || v.startsWith("fe9") || v.startsWith("fea") || v.startsWith("feb") || v.startsWith("ff");
   }
   return true; // not an IP: caller must resolve first
+}
+
+/**
+ * Returns the dotted-quad IPv4 embedded in an IPv6 address, for the mapped
+ * (::ffff:a.b.c.d and the hex ::ffff:aabb:ccdd) and IPv4-compatible (::a.b.c.d)
+ * forms. Returns "" when there is none. Guards against SSRF via ::ffff:7f00:1.
+ */
+function embeddedIpv4(v: string): string {
+  const dotted = v.match(/^::(?:ffff:)?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  if (dotted) return dotted[1];
+  const hex = v.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hex) {
+    const hi = parseInt(hex[1], 16);
+    const lo = parseInt(hex[2], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return "";
 }
 
 const allowPrivate = () => process.env.ALLOW_PRIVATE_HTTP_TOOLS === "true" && process.env.NODE_ENV !== "production";
