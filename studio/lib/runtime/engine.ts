@@ -3,6 +3,7 @@ import { meterTokens } from "../billing/events";
 import { canRun } from "../billing/entitlements";
 import { audit } from "../audit";
 import { llmCostUsd, MODEL } from "../llm";
+import { asSystem } from "../ops/system";
 import { withTenant } from "../tenant";
 import { nextTurn } from "./model";
 import { decide, effectivePolicy, summarizeCall, type Autonomy } from "./policy";
@@ -105,8 +106,11 @@ async function claim(clientId: string, runId: string): Promise<{ run: RunRow } |
       if (waiting.rowCount) return { capacity: true as const };
     }
     const r = await db.query<RunRow>(
+      // Audit M5: the lock lease (10 min) must exceed the maximum model-call time
+      // (lib/runtime/model.ts bounds a turn to ~2×120s) with margin, so the lock
+      // never expires mid-step and no second worker can claim a live run.
       `UPDATE runs SET status = CASE WHEN status='QUEUED' THEN 'RUNNING' ELSE status END,
-              started_at = coalesce(started_at, now()), locked_until = now() + interval '5 minutes'
+              started_at = coalesce(started_at, now()), locked_until = now() + interval '10 minutes'
         WHERE id=$1 AND client_id=$2 AND status IN ('QUEUED','RUNNING') AND (locked_until IS NULL OR locked_until < now())
         RETURNING id, agent_id, status, input, messages, calls, steps_count, cost_usd::float, agent_snapshot, created_by, mode, tainted, revisions, source`, [runId, clientId]);
     if (r.rows[0]) return { run: r.rows[0] };
@@ -117,6 +121,31 @@ async function claim(clientId: string, runId: string): Promise<{ run: RunRow } |
 
 const release = (clientId: string, runId: string) =>
   withTenant(clientId, (db) => db.query(`UPDATE runs SET locked_until=NULL WHERE id=$1 AND client_id=$2`, [runId, clientId]));
+
+/**
+ * Audit M5: self-heal runs whose worker died mid-step. A run left RUNNING with a
+ * long-expired lock (its queue job was lost) is re-enqueued so it resumes; a run
+ * that has been going far too long is failed outright. Runs across all tenants,
+ * so it is done as system. Scheduled from the worker.
+ */
+export async function sweepStrandedRuns(opts: { graceMs?: number; maxAgeMs?: number } = {}): Promise<{ requeued: number; failed: number }> {
+  const graceMs = opts.graceMs ?? 2 * 60_000;        // beyond the 10-min lease
+  const maxAgeMs = opts.maxAgeMs ?? 2 * 60 * 60_000; // hard ceiling on total runtime
+
+  const failed = await asSystem(async (db) => (await db.query<{ id: string }>(
+    `UPDATE runs SET status='FAILED', error='stranded (exceeded maximum runtime)', finished_at=now(), locked_until=NULL
+      WHERE status IN ('QUEUED','RUNNING') AND started_at IS NOT NULL
+        AND started_at < now() - ($1 || ' milliseconds')::interval
+      RETURNING id`, [maxAgeMs])).rows);
+
+  const stale = await asSystem(async (db) => (await db.query<{ id: string; client_id: string }>(
+    `SELECT id, client_id FROM runs
+      WHERE status='RUNNING' AND locked_until IS NOT NULL
+        AND locked_until < now() - ($1 || ' milliseconds')::interval`, [graceMs])).rows);
+  for (const r of stale) await enqueueRun(r.client_id, r.id, { tag: "sweep" }).catch(() => undefined);
+
+  return { requeued: stale.length, failed: failed.length };
+}
 
 // ── the loop ────────────────────────────────────────────────────────────────
 

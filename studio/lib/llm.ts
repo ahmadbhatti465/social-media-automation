@@ -4,7 +4,7 @@ import type { z } from "zod";
 export const LLM_MOCK =
   process.env.MOCK_MODE === "true" || !process.env.ANTHROPIC_API_KEY;
 
-export const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
+export const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-6";
 
 // USD per million tokens. Estimates; override via env when pricing changes.
 const PRICE_IN = Number(process.env.LLM_PRICE_IN_PER_MTOK ?? 3);

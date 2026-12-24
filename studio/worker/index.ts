@@ -1,7 +1,7 @@
 /** Long-running agent worker: `npm run worker`. HTTP never runs agent steps; it only enqueues. */
 import { UnrecoverableError, Worker, type Job } from "bullmq";
 import { reportUsage } from "../lib/billing/report";
-import { advanceRun, failRun } from "../lib/runtime/engine";
+import { advanceRun, failRun, sweepStrandedRuns } from "../lib/runtime/engine";
 import { deliverDue } from "../lib/webhooks/service";
 import { sweepApprovals } from "../lib/runtime/approvals";
 import { enqueueRun, RUN_QUEUE } from "../lib/runtime/queue";
@@ -113,6 +113,11 @@ async function main() {
       return r.sent || r.failed ? `usage report sent=${r.sent} failed=${r.failed}` : undefined;
     }),
     every("error-retention", 60 * 60_000, async () => { await pruneErrors(); }),
+    // Audit M5: re-enqueue runs whose worker died mid-step; fail the truly stuck.
+    every("stranded-runs", Number(process.env.STRANDED_SWEEP_INTERVAL_MS ?? 60_000), async () => {
+      const r = await sweepStrandedRuns();
+      return r.requeued || r.failed ? `requeued=${r.requeued} failed=${r.failed}` : undefined;
+    }),
   ];
 
   console.info("[worker] started");

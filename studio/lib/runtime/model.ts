@@ -24,7 +24,10 @@ export async function nextTurn(i: {
     if (process.env.NODE_ENV === "production" && process.env.MOCK_MODE !== "true") throw new Error("ANTHROPIC_API_KEY is required in production");
     return mockTurn(i.messages, i.runInput);
   }
-  client ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  // Audit M5: bound every call so a single turn cannot outlive the run lock
+  // (10 min). With one retry the worst case (~2×120s) stays well under the lease,
+  // so the row lock is never released while a step is still in flight.
+  client ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 120_000, maxRetries: 1 });
   const res = await client.messages.create({
     model: i.model || MODEL,
     max_tokens: i.maxTokens ?? 4096,
