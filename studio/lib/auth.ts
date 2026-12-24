@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { audit } from "./audit";
 import { one, sql, tx } from "./db";
+import { sendEmail } from "./email";
 import { hasRole, type RoleName } from "./rbac";
 import {
   hashPassword,
@@ -16,7 +17,29 @@ import type { SessionUser } from "./types";
 
 const COOKIE = "rea_session";
 const TTL_DAYS = 7;
-const SECRET = process.env.AUTH_SECRET || "dev-only-secret-change-me";
+
+/**
+ * Session-signing secret. In production a missing or placeholder value is fatal:
+ * a known secret makes every session cookie forgeable, so we refuse to sign with
+ * one rather than fall back to a public default.
+ */
+function authSecret(): string {
+  const s = process.env.AUTH_SECRET;
+  const weak =
+    !s ||
+    s.length < 16 ||
+    s === "dev-only-secret-change-me" ||
+    s.includes("change_me") ||
+    s.includes("change-me") ||
+    s.includes("dev_only");
+  if (weak) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("AUTH_SECRET must be set to a strong (16+ char) value in production");
+    }
+    return s || "dev-only-secret-change-me";
+  }
+  return s;
+}
 
 /**
  * A valid scrypt hash used only to keep failed sign-ins roughly constant-time
@@ -28,7 +51,7 @@ const DUMMY_HASH =
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function sign(payload: string): string {
-  return crypto.createHmac("sha256", SECRET).update(payload).digest("base64url");
+  return crypto.createHmac("sha256", authSecret()).update(payload).digest("base64url");
 }
 
 export function createSessionToken(userId: string): string {
@@ -50,6 +73,49 @@ export function readSessionToken(token: string): string | null {
   }
   if (Number(exp) < Date.now()) return null;
   return userId;
+}
+
+// ── email verification (audit C4) ───────────────────────────────────────────
+const VERIFY_TTL_MS = 48 * 60 * 60 * 1000;
+
+/** A signed, self-contained email-verification token (no DB row needed). */
+export function createEmailVerifyToken(userId: string): string {
+  const exp = Date.now() + VERIFY_TTL_MS;
+  const payload = `verify.${userId}.${exp}`;
+  return `${userId}.${exp}.${sign(payload)}`;
+}
+
+export function readEmailVerifyToken(token: string): string | null {
+  const [userId, exp, sig] = token.split(".");
+  if (!userId || !exp || !sig) return null;
+  const expected = sign(`verify.${userId}.${exp}`);
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  if (Number(exp) < Date.now()) return null;
+  return userId;
+}
+
+/** Marks the account verified. Returns the user's client_id, or null if invalid. */
+export async function verifyEmail(token: string): Promise<string | null> {
+  const userId = readEmailVerifyToken(token);
+  if (!userId) return null;
+  const row = await one<{ client_id: string | null }>(
+    `UPDATE users SET email_verified_at = coalesce(email_verified_at, now()) WHERE id = $1 RETURNING client_id`,
+    [userId],
+  );
+  return row ? row.client_id : null;
+}
+
+/**
+ * True when the workspace may spend. In mock mode (local/dev/tests) it is always
+ * true; in a live install at least one member must have a verified email.
+ */
+export async function isWorkspaceVerified(clientId: string): Promise<boolean> {
+  if (process.env.MOCK_MODE === "true") return true;
+  const row = await one<{ one: number }>(
+    `SELECT 1 AS one FROM users WHERE client_id = $1 AND email_verified_at IS NOT NULL LIMIT 1`,
+    [clientId],
+  );
+  return !!row;
 }
 
 /** The person who signed in, ignoring any support session. */
@@ -238,11 +304,13 @@ export async function signUp(input: SignupInput): Promise<AuthResult<SignupError
       const clientId = clientRow.rows[0]?.id;
       if (!clientId) throw new Error("client insert returned no row");
 
+      // New accounts start unverified in live installs; mock/dev is auto-verified.
+      const verifiedAt = process.env.MOCK_MODE === "true" ? new Date() : null;
       const userRow = await db.query<SessionUser>(
-        `INSERT INTO users (client_id, email, name, role, password_hash)
-         VALUES ($1, $2, $3, 'owner', $4)
+        `INSERT INTO users (client_id, email, name, role, password_hash, email_verified_at)
+         VALUES ($1, $2, $3, 'owner', $4, $5)
          RETURNING id, email, name, role, client_id`,
-        [clientId, email, name, passwordHash],
+        [clientId, email, name, passwordHash, verifiedAt],
       );
       const created = userRow.rows[0];
       if (!created) throw new Error("user insert returned no row");
@@ -260,6 +328,23 @@ export async function signUp(input: SignupInput): Promise<AuthResult<SignupError
       actor: { type: "user", id: user.id },
       action: "auth.signup",
     });
+
+    // Live installs: send a verification link. Failure to send must not fail the
+    // signup (the user can request a resend), so this is best-effort.
+    if (process.env.MOCK_MODE !== "true") {
+      try {
+        const base = (process.env.APP_URL || "").replace(/\/$/, "");
+        const link = `${base}/api/auth/verify?token=${encodeURIComponent(createEmailVerifyToken(user.id))}`;
+        await sendEmail({
+          to: user.email,
+          subject: "Confirm your email to get started",
+          html: `<p>Welcome to ${name}'s workspace.</p><p>Confirm your email to activate your account:</p><p><a href="${link}">Verify my email</a></p><p>This link expires in 48 hours.</p>`,
+          text: `Confirm your email to activate your account: ${link} (expires in 48 hours)`,
+        });
+      } catch (e) {
+        console.error("[auth] verification email failed", e);
+      }
+    }
     return { ok: true, user };
   } catch (err) {
     const dbError = err as { code?: string; constraint?: string };
