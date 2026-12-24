@@ -1,5 +1,5 @@
-import { sql } from "./db";
 import { withTenant } from "./tenant";
+import { asSystem } from "./ops/system";
 
 export type CostPipeline =
   | "llm"
@@ -40,9 +40,10 @@ export async function recordCost(input: {
     input.tokensIn ?? null,
     input.tokensOut ?? null,
   ];
-  // Tenant-scoped writes run under RLS context; system rows (no tenant) don't.
+  // Tenant-scoped writes run under RLS context; system rows (no tenant) are
+  // written with app.system='on' so the RLS WITH CHECK accepts a NULL client_id.
   if (input.clientId) await withTenant(input.clientId, (db) => db.query(text, params));
-  else await sql(text, params);
+  else await asSystem((db) => db.query(text, params));
 }
 
 export async function monthToDateCost(clientId: string): Promise<number> {
