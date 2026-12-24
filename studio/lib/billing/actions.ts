@@ -8,6 +8,7 @@ import { one } from "../db";
 import { resolveClient } from "../queries";
 import { can } from "../rbac";
 import { getBillingState } from "./entitlements";
+import { ENTITLING_STATUSES } from "./pricing";
 import { activateMockPlan } from "./subscriptions";
 import { createCheckoutSession, createPortalSession, priceIdFor, stripeConfigured } from "./stripe";
 
@@ -37,10 +38,19 @@ export async function startCheckoutAction(fd: FormData): Promise<void> {
       const priceId = priceIdFor(plan!.code, plan!.stripe_price_id);
       if (!priceId) throw new Error(`No Stripe price configured for ${plan!.code}.`);
       const state = await getBillingState(client.id);
-      url = await createCheckoutSession({
-        clientId: client.id, planCode: plan!.code, priceId, customerId: state.stripeCustomerId, email: user.email, appUrl: appUrl(),
-      });
-      await audit({ clientId: client.id, actor: { type: "user", id: user.id }, action: "billing.checkout_start", target: plan!.code });
+      // Audit M3: a workspace already has at most one subscription row (client_id
+      // is the PK). If that subscription is live, a *new* checkout would create a
+      // second Stripe subscription that keeps billing. Plan changes for an
+      // existing subscriber go through the billing portal instead.
+      if (state.stripeCustomerId && (ENTITLING_STATUSES as readonly string[]).includes(state.subStatus ?? "")) {
+        url = await createPortalSession(state.stripeCustomerId, `${appUrl()}/settings/billing`);
+        await audit({ clientId: client.id, actor: { type: "user", id: user.id }, action: "billing.portal_for_change", target: plan!.code });
+      } else {
+        url = await createCheckoutSession({
+          clientId: client.id, planCode: plan!.code, priceId, customerId: state.stripeCustomerId, email: user.email, appUrl: appUrl(),
+        });
+        await audit({ clientId: client.id, actor: { type: "user", id: user.id }, action: "billing.checkout_start", target: plan!.code });
+      }
     }
   } catch (e) {
     back("error=" + encodeURIComponent((e as Error).message.slice(0, 200)));
