@@ -47,8 +47,10 @@ const PROVIDER_VARS = [
 let validated = false;
 
 export function validateEnv(): void {
+  // Only a *successful* validation is cached. A failing one must keep throwing
+  // on every call, so a misconfigured production deploy can never "pass" after
+  // its first request (previously `validated` was set before the checks ran).
   if (validated) return;
-  validated = true;
 
   const production = process.env.NODE_ENV === "production";
   const mockMode = process.env.MOCK_MODE === "true";
@@ -91,11 +93,14 @@ export function validateEnv(): void {
     const message =
       "Production environment validation failed:\n  - " + problems.join("\n  - ");
     if (production) {
+      // Do NOT cache success; the process must not accept traffic misconfigured.
       throw new Error(message);
     }
     // Non-production: warn but continue so local mock dev keeps working.
     console.warn("[env] " + message);
   }
+
+  validated = true;
 }
 
 export function isProduction(): boolean {

@@ -6,7 +6,7 @@ x-n8n-env: &n8n-env
   DB_POSTGRESDB_PORT: 5432
   DB_POSTGRESDB_DATABASE: ${POSTGRES_DB:-n8n}
   DB_POSTGRESDB_USER: ${POSTGRES_USER:-n8n}
-  DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:-n8n_local_dev}
+  DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
   EXECUTIONS_MODE: queue
   QUEUE_BULL_REDIS_HOST: redis
   QUEUE_BULL_REDIS_PORT: 6379
@@ -28,7 +28,7 @@ x-n8n-env: &n8n-env
   N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:-replace-me}
   # Studio is the business-logic API every workflow calls.
   STUDIO_URL: http://studio:3000
-  STUDIO_API_KEY: ${STUDIO_API_KEY:-change_me_studio_api_key}
+  STUDIO_API_KEY: ${STUDIO_API_KEY:?set STUDIO_API_KEY in .env}
   DEFAULT_CLIENT_SLUG: ${DEFAULT_CLIENT_SLUG:-demo-agent}
   REPORT_TO: ${REPORT_TO:-}
   OPS_ALERT_WEBHOOK: ${OPS_ALERT_WEBHOOK:-}
@@ -42,9 +42,9 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-n8n}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-n8n_local_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-n8n}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app_local_dev}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
     command:
       - postgres
       - -c
@@ -134,13 +134,13 @@ services:
     restart: unless-stopped
     environment: &studio-env
       NODE_ENV: production
-      DATABASE_URL: postgres://app:${APP_DB_PASSWORD:-app_local_dev}@postgres:5432/${POSTGRES_DB:-n8n}?schema=app
+      DATABASE_URL: postgres://app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-n8n}?schema=app
       APP_URL: ${APP_URL:-http://localhost:3000}
-      AUTH_SECRET: ${AUTH_SECRET:-dev_only_change_me}
-      STUDIO_API_KEY: ${STUDIO_API_KEY:-change_me_studio_api_key}
+      AUTH_SECRET: ${AUTH_SECRET:?set a strong AUTH_SECRET in .env}
+      STUDIO_API_KEY: ${STUDIO_API_KEY:?set STUDIO_API_KEY in .env}
       DEV_LOGIN_EMAIL: ${DEV_LOGIN_EMAIL:-owner@example.com}
       ALLOW_DEV_LOGIN: ${ALLOW_DEV_LOGIN:-false}
-      MOCK_MODE: ${MOCK_MODE:-true}
+      MOCK_MODE: ${MOCK_MODE:-false}
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
       MEDIA_DIR: /app/media
       S3_ENDPOINT: ${S3_ENDPOINT:-}
@@ -173,7 +173,7 @@ services:
       CALCOM_BOOKING_URL: ${CALCOM_BOOKING_URL:-}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
-      TOKEN_ENC_KEY: ${TOKEN_ENC_KEY:-}
+      TOKEN_ENC_KEY: ${TOKEN_ENC_KEY:?set TOKEN_ENC_KEY (32-byte base64) in .env}
       LINKEDIN_CLIENT_ID: ${LINKEDIN_CLIENT_ID:-}
       LINKEDIN_CLIENT_SECRET: ${LINKEDIN_CLIENT_SECRET:-}
       X_CLIENT_ID: ${X_CLIENT_ID:-}
@@ -198,7 +198,7 @@ services:
       APPROVAL_TTL_HOURS: ${APPROVAL_TTL_HOURS:-48}
       PUBLIC_API_RATE_PER_MIN: ${PUBLIC_API_RATE_PER_MIN:-120}
       WEBHOOK_INTERVAL_MS: ${WEBHOOK_INTERVAL_MS:-10000}
-      LEGACY_API_KEY_ENABLED: ${LEGACY_API_KEY_ENABLED:-true}
+      LEGACY_API_KEY_ENABLED: ${LEGACY_API_KEY_ENABLED:-false}
       # Monitoring
       APP_RELEASE: ${APP_RELEASE:-}
       ERROR_RETENTION_DAYS: ${ERROR_RETENTION_DAYS:-30}

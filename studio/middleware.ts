@@ -17,9 +17,11 @@ let envValidated = false;
 
 export function middleware(request: NextRequest) {
   if (!envValidated) {
-    envValidated = true;
     try {
       validateEnv();
+      // Only latch after a clean pass; a misconfigured deploy keeps getting 503,
+      // it does not slip through on the second request.
+      envValidated = true;
     } catch (err) {
       return NextResponse.json(
         { error: "Production environment not configured", details: String(err) },

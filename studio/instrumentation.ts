@@ -6,6 +6,10 @@ import type { Instrumentation } from "next";
 /** Next.js calls this once per server process. */
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Fail fast at process start in production: a deploy missing secrets or left
+    // in mock/dev-login mode must crash here, not answer one 503 and then serve.
+    const { validateEnv } = await import("./lib/env");
+    validateEnv();
     const { startOps } = await import("./lib/ops/start");
     await startOps("studio-web");
   }
