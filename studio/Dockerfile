@@ -28,4 +28,8 @@ FROM node:22-bookworm-slim AS worker
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app ./
+# Audit L4: drop privileges — the worker runs untrusted agent output and should
+# never be root. The node image ships a non-root `node` user; it only needs to
+# read /app (world-readable) and write to /tmp (render scratch).
+USER node
 CMD ["npx", "tsx", "worker/index.ts"]

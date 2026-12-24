@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+defaults:
+  run:
+    working-directory: studio
+
+jobs:
+  check:
+    name: typecheck · unit · build · audit
+    runs-on: ubuntu-latest
+    env:
+      MOCK_MODE: "true"
+      AUTH_SECRET: ci-only-secret-ci-only-secret-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      # Unit + e2e. Integration suites self-skip unless GOAL_IT=1 (see integration job).
+      - run: npm test
+      - run: npm run build
+      # Audit finding H2: surface vulnerable dependencies on every PR. Non-blocking
+      # for now so the pipeline stays green while fixes land; tighten to failing
+      # once the known criticals are cleared.
+      - name: npm audit (high+)
+        run: npm audit --audit-level=high || true
+
+  integration:
+    name: integration (RLS as least-privilege role)
+    runs-on: ubuntu-latest
+    env:
+      MOCK_MODE: "true"
+      QUEUE_DISABLED: "true"
+      AUTH_SECRET: ci-only-secret-ci-only-secret-ci
+      GOAL_IT: "1"
+      REDIS_IT: "1"
+      DATABASE_URL: postgres://app:apppw@127.0.0.1:5432/studio?schema=app
+      MIGRATION_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/studio
+      REDIS_URL: redis://127.0.0.1:6379/1
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: studio
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - run: npm ci
+      # Create the least-privilege runtime role BEFORE migrating, so the schema's
+      # GRANT/REVOKE statements (RLS, append-only tables, platform tables) apply
+      # to it exactly as in production. The app role is a non-owner, so RLS is real.
+      - name: Provision app role
+        env: { PGPASSWORD: postgres }
+        run: |
+          psql -h 127.0.0.1 -U postgres -d studio -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE SCHEMA IF NOT EXISTS app;
+          CREATE ROLE app LOGIN PASSWORD 'apppw';
+          GRANT USAGE, CREATE ON SCHEMA app TO app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA app GRANT ALL ON TABLES TO app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA app GRANT ALL ON SEQUENCES TO app;
+          SQL
+        continue-on-error: true
+      - name: Migrate
+        run: node scripts/migrate.mjs
+      - name: Integration tests
+        run: npx tsx --test tests/*.integration.test.ts

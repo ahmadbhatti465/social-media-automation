@@ -45,7 +45,15 @@ const url =
   process.env.DATABASE_URL ||
   "postgres://n8n:n8n_local_dev@localhost:5432/n8n";
 
-const withDemo = !process.argv.includes("--no-demo");
+// Audit L4: db:reset DROPS and recreates the schema — never let that (or demo
+// data) run against a production database by accident. Reset in production needs
+// an explicit --force, and demo data is never loaded there.
+const isProd = process.env.NODE_ENV === "production";
+if (isProd && !process.argv.includes("--force")) {
+  console.error("Refusing to reset the database with NODE_ENV=production. Pass --force only if you are certain.");
+  process.exit(1);
+}
+const withDemo = !process.argv.includes("--no-demo") && !isProd;
 const client = new pg.Client({ connectionString: url });
 
 function load(name) {
