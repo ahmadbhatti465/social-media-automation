@@ -1,11 +1,29 @@
+import type { QueryResultRow } from "pg";
+
 import * as ai from "./ai";
-import { recordCost, underCostCap } from "./costs";
-import { many, one, sql } from "./db";
+import { guardLegacySpend, meterLegacy } from "./billing/legacy";
+import { recordCost } from "./costs";
+import { one } from "./db";
 import { sendEmail } from "./email";
 import { getLead } from "./queries";
-import { quietHoursOk, sendSms, toE164 } from "./twilio";
+import { tOne, tMany, tSql, sOne, sMany, sSql } from "./tenant";
+import { areaCodeTimezone, quietHoursOk, sendSms, toE164 } from "./twilio";
 import type { Client, Lead } from "./types";
 import { startCall as vapiStartCall } from "./vapi";
+
+// Per-call tenant/system bindings. Shadowed as local one/many/sql inside each
+// function so the existing query bodies run under RLS (app.client_id / app.system)
+// without being rewritten. Each call is its own short transaction.
+const bindTenant = (clientId: string) => ({
+  one: <T extends QueryResultRow = QueryResultRow>(t: string, p: unknown[] = []) => tOne<T>(clientId, t, p),
+  many: <T extends QueryResultRow = QueryResultRow>(t: string, p: unknown[] = []) => tMany<T>(clientId, t, p),
+  sql: <T extends QueryResultRow = QueryResultRow>(t: string, p: unknown[] = []) => tSql<T>(clientId, t, p),
+});
+const systemBind = {
+  one: <T extends QueryResultRow = QueryResultRow>(t: string, p: unknown[] = []) => sOne<T>(t, p),
+  many: <T extends QueryResultRow = QueryResultRow>(t: string, p: unknown[] = []) => sMany<T>(t, p),
+  sql: <T extends QueryResultRow = QueryResultRow>(t: string, p: unknown[] = []) => sSql<T>(t, p),
+};
 
 export interface LeadInput {
   source?: string;
@@ -24,6 +42,7 @@ export async function ingestLead(
   client: Client,
   input: LeadInput,
 ): Promise<{ lead: Lead; created: boolean }> {
+  const { one, sql } = bindTenant(client.id);
   const email = (input.email || "").trim().toLowerCase();
   const phone = input.phone ? toE164(input.phone) : "";
   if (!email && !phone) throw new Error("a lead needs an email or phone number");
@@ -68,7 +87,26 @@ export async function ingestLead(
   return { lead: lead!, created: true };
 }
 
+/**
+ * Audit H4 (TCPA): quiet hours follow the recipient's local time, inferred from
+ * their phone's area code and falling back to the workspace timezone. Returns
+ * false (fail closed) when the local time is outside 8am–8pm or unknowable.
+ */
+function recipientQuietHoursOk(lead: Lead, client: Client): boolean {
+  return quietHoursOk(areaCodeTimezone(lead.phone) || client.timezone || "");
+}
+
+/** Audit H4: no live SMS/call without recorded consent and no active opt-out. */
+function assertContactConsent(lead: Lead): void {
+  if (lead.dnc_at) throw new Error("lead is on do-not-call");
+  if (!lead.consent_basis || !lead.consent_basis.trim()) {
+    throw new Error("no consent on file — contact blocked");
+  }
+}
+
 export async function scoreLead(client: Client, lead: Lead): Promise<Lead> {
+  const { one } = bindTenant(client.id);
+  await guardLegacySpend(client);
   const result = await ai.scoreLead(client, lead);
   const updated = await one<Lead>(
     `UPDATE leads
@@ -85,6 +123,7 @@ export async function scoreLead(client: Client, lead: Lead): Promise<Lead> {
     units: 1,
     costUsd: 0.005,
   });
+  await meterLegacy(client.id, "lead_score", lead.id);
   return updated ?? lead;
 }
 
@@ -93,18 +132,17 @@ export async function outreach(
   lead: Lead,
   channel: "email" | "sms",
 ): Promise<{ channel: string; mode: string; body: string }> {
+  const { sql } = bindTenant(client.id);
   if (lead.dnc_at) throw new Error("lead is on do-not-call");
 
-  const capOk = await underCostCap(client.id, client.monthly_cost_cap_usd);
-  if (!capOk) {
-    throw new Error("monthly cost cap reached — outreach blocked");
-  }
+  await guardLegacySpend(client);
 
   const copy = await ai.writeOutreach(client, lead, channel);
 
   if (channel === "sms") {
     if (!lead.phone) throw new Error("lead has no phone number");
-    if (!quietHoursOk(client.timezone)) throw new Error("outside quiet hours (8am–8pm)");
+    assertContactConsent(lead);
+    if (!recipientQuietHoursOk(lead, client)) throw new Error("outside quiet hours (8am–8pm recipient local time)");
     const res = await sendSms(lead.phone, copy.body);
     await recordCost({
       clientId: client.id,
@@ -143,35 +181,39 @@ export async function outreach(
     ],
   );
 
+  await meterLegacy(client.id, `outreach_${channel}`, lead.id);
   return { channel, mode: "sent", body: copy.body };
 }
 
 export async function callQueue(client: Client, limit = 10): Promise<Lead[]> {
-  if (!quietHoursOk(client.timezone)) return [];
-  return many<Lead>(
+  const { many } = bindTenant(client.id);
+  // Audit H4: only leads with recorded consent, and only those currently inside
+  // quiet hours for their own local time (fail-closed per recipient).
+  const rows = await many<Lead>(
     `SELECT l.*
        FROM leads l
       WHERE l.client_id = $1
         AND l.phone <> ''
         AND l.dnc_at IS NULL
+        AND l.consent_basis <> ''
         AND l.status IN ('new','qualified','contacted','replied')
         AND (SELECT count(*) FROM calls c WHERE c.lead_id = l.id) < 2
       ORDER BY l.score DESC, l.created_at ASC
       LIMIT $2`,
-    [client.id, limit],
+    [client.id, limit * 3],
   );
+  return rows.filter((l) => recipientQuietHoursOk(l, client)).slice(0, limit);
 }
 
 export async function startCall(
   client: Client,
   lead: Lead,
 ): Promise<{ callId: string; providerCallId: string; mode: string }> {
-  if (lead.dnc_at) throw new Error("lead is on do-not-call");
+  const { one, sql } = bindTenant(client.id);
+  assertContactConsent(lead);
+  if (!recipientQuietHoursOk(lead, client)) throw new Error("outside quiet hours (8am–8pm recipient local time)");
 
-  const capOk = await underCostCap(client.id, client.monthly_cost_cap_usd);
-  if (!capOk) {
-    throw new Error("monthly cost cap reached — call blocked");
-  }
+  await guardLegacySpend(client);
 
   const result = await vapiStartCall(lead, client);
   const call = await one<{ id: string }>(
@@ -195,18 +237,51 @@ export async function startCall(
     units: 1,
     costUsd: 0,
   });
+  await meterLegacy(client.id, "ai_call", lead.id);
   return { callId: call!.id, providerCallId: result.providerCallId, mode: result.mode };
 }
 
-export async function markDnc(leadId: string, reason: string): Promise<void> {
-  await sql(
-    `UPDATE leads SET dnc_at = now(), status = 'dnc', notes = notes || $2 WHERE id = $1`,
-    [leadId, `\nDNC: ${reason}`],
+export async function markDnc(leadId: string, clientId: string, reason: string): Promise<void> {
+  const { sql } = bindTenant(clientId);
+  // Scoped by client_id so one workspace can never DNC another's lead. The
+  // UPDATE affects 0 rows for a foreign lead; skip the event in that case.
+  const updated = await sql(
+    `UPDATE leads SET dnc_at = now(), status = 'dnc', notes = notes || $3
+      WHERE id = $1 AND client_id = $2`,
+    [leadId, clientId, `\nDNC: ${reason}`],
   );
+  if (!updated.rowCount) throw new Error("lead not found");
   await sql(
     `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'dnc', $2)`,
     [leadId, JSON.stringify({ reason })],
   );
+}
+
+/**
+ * Audit H4: honour an inbound SMS opt-out (STOP). The webhook carries no tenant,
+ * so match the number across all workspaces as system, then opt out each match
+ * in its own workspace. Returns how many leads were opted out.
+ */
+export async function markDncByPhone(phone: string, reason: string): Promise<number> {
+  const e164 = toE164(phone);
+  if (!e164) return 0;
+  const matches = await systemBind.many<{ id: string; client_id: string }>(
+    `SELECT id, client_id FROM leads WHERE phone = $1 AND dnc_at IS NULL`,
+    [e164],
+  );
+  for (const m of matches) {
+    const { sql } = bindTenant(m.client_id);
+    await sql(
+      `UPDATE leads SET dnc_at = now(), status = 'dnc', notes = notes || $2
+        WHERE id = $1 AND client_id = $3`,
+      [m.id, `\nDNC: ${reason}`, m.client_id],
+    );
+    await sql(
+      `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'dnc', $2)`,
+      [m.id, JSON.stringify({ reason, source: "sms_opt_out" })],
+    );
+  }
+  return matches.length;
 }
 
 export async function handleCallReport(payload: Record<string, any>): Promise<void> {
@@ -214,7 +289,9 @@ export async function handleCallReport(payload: Record<string, any>): Promise<vo
   const providerId = String(callData.id || payload.callId || "");
   if (!providerId) return;
 
-  const call = await one<{ id: string; lead_id: string; client_id: string }>(
+  // The webhook arrives with no session; look the call up across tenants as
+  // system, then do every write scoped to that call's own workspace.
+  const call = await systemBind.one<{ id: string; lead_id: string; client_id: string }>(
     `SELECT c.id, c.lead_id, l.client_id
        FROM calls c
        JOIN leads l ON l.id = c.lead_id
@@ -222,6 +299,7 @@ export async function handleCallReport(payload: Record<string, any>): Promise<vo
     [providerId],
   );
   if (!call) return;
+  const { sql } = bindTenant(call.client_id);
 
   const artifact = payload.artifact || {};
   const analysis = payload.analysis || {};
@@ -334,10 +412,13 @@ export async function handleToolCalls(payload: Record<string, any>) {
   const leadId = callMeta.lead_id as string | undefined;
   const clientId = callMeta.client_id as string | undefined;
 
-  const lead = leadId ? await getLead(leadId) : null;
   const client = clientId
     ? await one<Client>(`SELECT * FROM clients WHERE id = $1`, [clientId])
     : null;
+  const lead = leadId && clientId ? await getLead(leadId, clientId) : null;
+  // Writes below (appointments/leads/lead_events) only run when lead && client,
+  // which guarantees clientId; bind them to that tenant for RLS.
+  const { sql } = bindTenant(clientId ?? "");
 
   const list = message.toolCallList || message.toolCalls || [];
   const results: { toolCallId: string; result: string }[] = [];
@@ -410,7 +491,7 @@ export async function handleToolCalls(payload: Record<string, any>) {
         );
         result = "Transferring to the agent now.";
       } else if (name === "mark_do_not_call") {
-        await markDnc(lead.id, String(args.reason || "asked on call"));
+        await markDnc(lead.id, client.id, String(args.reason || "asked on call"));
         result = "Marked do not call.";
       } else {
         result = `Unknown tool ${name}`;

@@ -1,14 +1,25 @@
 import crypto from "node:crypto";
 
+import type { QueryResultRow } from "pg";
+
 import * as ai from "./ai";
+import { guardLegacySpend, meterLegacy } from "./billing/legacy";
 import { checkCompliance, ensureDisclosures } from "./compliance";
-import { recordCost, underCostCap } from "./costs";
-import { many, one, sql } from "./db";
+import { recordCost } from "./costs";
 import { createPost, POSTIZ_MOCK, type PostizTarget } from "./postiz";
 import { getContent } from "./queries";
 import { renderSlideshow } from "./render";
 import { mediaUrl, putObject } from "./storage";
+import { tOne, tMany, tSql, sSql } from "./tenant";
 import type { Client, ContentItem, MediaAsset } from "./types";
+
+// Tenant/system query bindings — see lib/leads.ts for the rationale. Shadowed
+// as local one/many/sql inside each function so bodies run under RLS unchanged.
+const bindTenant = (clientId: string) => ({
+  one: <T extends QueryResultRow = QueryResultRow>(t: string, p: unknown[] = []) => tOne<T>(clientId, t, p),
+  many: <T extends QueryResultRow = QueryResultRow>(t: string, p: unknown[] = []) => tMany<T>(clientId, t, p),
+  sql: <T extends QueryResultRow = QueryResultRow>(t: string, p: unknown[] = []) => tSql<T>(clientId, t, p),
+});
 
 const VIDEO_TYPES = new Set(["reel", "video", "story"]);
 
@@ -20,6 +31,7 @@ async function saveMedia(
   buffer: Buffer,
   meta: Record<string, unknown> = {},
 ): Promise<MediaAsset> {
+  const { one } = bindTenant(client.id);
   const key = `${client.slug}/${kind}/${crypto.randomUUID()}.${ext}`;
   await putObject(key, buffer, contentType);
   const row = await one<MediaAsset>(
@@ -35,6 +47,8 @@ export async function ideate(
   count = 5,
   pillar?: string,
 ): Promise<ContentItem[]> {
+  const { one } = bindTenant(client.id);
+  await guardLegacySpend(client);
   const ideas = await ai.generateIdeas(client, count);
   const rows: ContentItem[] = [];
   for (const idea of ideas) {
@@ -63,17 +77,16 @@ export async function ideate(
     units: 1,
     costUsd: 0.02 * rows.length,
   });
+  if (rows.length) await meterLegacy(client.id, "ideate", rows[0].id);
   return rows;
 }
 
 export async function produce(client: Client, id: string): Promise<ContentItem> {
+  const { one, sql } = bindTenant(client.id);
   const item = await getContent(id, client.id);
   if (!item) throw new Error("content not found");
 
-  const capOk = await underCostCap(client.id, client.monthly_cost_cap_usd);
-  if (!capOk) {
-    throw new Error("monthly cost cap reached — production blocked");
-  }
+  await guardLegacySpend(client);
 
   const copy = await ai.writeCopy(client, {
     hook: item.hook,
@@ -163,6 +176,7 @@ export async function produce(client: Client, id: string): Promise<ContentItem> 
     costUsd: 0.01,
   });
 
+  await meterLegacy(client.id, "produce", id);
   const fresh = await getContent(id, client.id);
   return fresh ?? updated!;
 }
@@ -181,6 +195,7 @@ export async function publishItem(
   client: Client,
   item: ContentItem,
 ): Promise<{ postizId: string; targets: number; mode: string }> {
+  const { many, sql } = bindTenant(client.id);
   const accounts = await many<{ platform: string; postiz_integration_id: string }>(
     `SELECT platform, postiz_integration_id
        FROM social_accounts
@@ -208,10 +223,7 @@ export async function publishItem(
     );
   }
 
-  const capOk = await underCostCap(client.id, client.monthly_cost_cap_usd);
-  if (!capOk) {
-    throw new Error("monthly cost cap reached — publishing blocked");
-  }
+  await guardLegacySpend(client);
 
   const when = item.scheduled_at ? new Date(item.scheduled_at) : new Date();
   const result = await createPost(targets, when);
@@ -232,6 +244,7 @@ export async function publishItem(
     costUsd: 0,
   });
 
+  await meterLegacy(client.id, "publish", item.id, "outcome.post_published", targets.length);
   return { postizId: result.id, targets: targets.length, mode: result.mode };
 }
 
@@ -241,6 +254,7 @@ export async function approve(
   actorId: string | null,
   note = "",
 ): Promise<{ postizId: string; targets: number; mode: string }> {
+  const { sql } = bindTenant(client.id);
   const item = await getContent(id, client.id);
   if (!item) throw new Error("content not found");
   // Already scheduled/published: a repeat approve (double click, n8n retry) must not post twice.
@@ -267,7 +281,16 @@ export async function approve(
     );
   }
 
-  await sql(`UPDATE content_items SET status = 'approved' WHERE id = $1`, [id]);
+  // Atomic claim (L5): only the row still in a pre-approval state is moved to
+  // 'approved'. A concurrent approve/double-click/n8n retry updates 0 rows and
+  // bails out here, so publishItem (and the post) runs exactly once.
+  const claimed = await sql(
+    `UPDATE content_items SET status = 'approved'
+      WHERE id = $1 AND client_id = $2
+        AND status NOT IN ('approved','scheduled','published')`,
+    [id, client.id],
+  );
+  if (!claimed.rowCount) return { postizId: item.postiz_post_id, targets: 0, mode: "already" };
   await sql(
     `INSERT INTO approvals (content_id, actor_id, decision, note)
      VALUES ($1, $2, 'approved', $3)`,
@@ -283,6 +306,7 @@ export async function reject(
   actorId: string | null,
   note: string,
 ): Promise<void> {
+  const { sql } = bindTenant(client.id);
   await sql(
     `UPDATE content_items SET status = 'rejected', feedback = $2 WHERE id = $1 AND client_id = $3`,
     [id, note.slice(0, 1000), client.id],
@@ -325,6 +349,7 @@ export async function updateContent(
   },
   actorId: string | null,
 ): Promise<ContentItem> {
+  const { sql } = bindTenant(client.id);
   const item = await getContent(id, client.id);
   if (!item) throw new Error("content not found");
 
@@ -379,7 +404,8 @@ export async function markPublishedFromWebhook(
   postizPostId: string,
   payload: Record<string, unknown>,
 ): Promise<void> {
-  await sql(
+  // Postiz webhook carries no tenant; match by its post id as a system write.
+  await sSql(
     `UPDATE content_items
         SET status = 'published',
             metrics_jsonb = coalesce(metrics_jsonb, '{}'::jsonb) || $2::jsonb,

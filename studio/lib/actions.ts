@@ -17,8 +17,10 @@ import {
   signUp,
 } from "./auth";
 import { rateLimit, resetRateLimit } from "./rate-limit";
+import * as competitors from "./competitors";
 import * as content from "./content";
 import { sql } from "./db";
+import { tSql } from "./tenant";
 import { sendEmail } from "./email";
 import { shouldOnboard } from "./onboarding";
 import * as leads from "./leads";
@@ -168,7 +170,7 @@ export async function ideateAction(fd: FormData): Promise<void> {
 export async function scoreLeadAction(fd: FormData): Promise<void> {
   const { client } = await ctx(fd);
   const id = str(fd, "id");
-  const lead = await getLead(id);
+  const lead = await getLead(id, client.id);
   if (!lead) errRedirect("/leads", "lead not found");
   await leads.scoreLead(client, lead!);
   revalidatePath(`/leads/${id}`);
@@ -179,7 +181,7 @@ export async function outreachAction(fd: FormData): Promise<void> {
   const { client } = await ctx(fd);
   const id = str(fd, "id");
   const channel = str(fd, "channel") === "sms" ? "sms" : "email";
-  const lead = await getLead(id);
+  const lead = await getLead(id, client.id);
   if (!lead) errRedirect("/leads", "lead not found");
   try {
     await leads.outreach(client, lead!, channel);
@@ -193,7 +195,7 @@ export async function outreachAction(fd: FormData): Promise<void> {
 export async function startCallAction(fd: FormData): Promise<void> {
   const { client } = await ctx(fd);
   const id = str(fd, "id");
-  const lead = await getLead(id);
+  const lead = await getLead(id, client.id);
   if (!lead) errRedirect("/leads", "lead not found");
   try {
     await leads.startCall(client, lead!);
@@ -205,8 +207,13 @@ export async function startCallAction(fd: FormData): Promise<void> {
 }
 
 export async function dncAction(fd: FormData): Promise<void> {
+  // Was unauthenticated and unscoped: anyone could mark any lead DNC. Now it
+  // requires a signed-in editor and scopes the lead to their workspace.
+  const { client } = await ctx(fd);
   const id = str(fd, "id");
-  await leads.markDnc(id, str(fd, "reason") || "requested in Studio");
+  const lead = await getLead(id, client.id);
+  if (!lead) errRedirect("/leads", "lead not found");
+  await leads.markDnc(id, client.id, str(fd, "reason") || "requested in Studio");
   revalidatePath(`/leads/${id}`);
   redirect(`/leads/${id}?dnc=1`);
 }
@@ -290,7 +297,8 @@ export async function saveSettingsAction(fd: FormData): Promise<void> {
 
   const platforms = fd.getAll("platforms").map(String);
   for (const platform of platforms) {
-    await sql(
+    await tSql(
+      client.id,
       `INSERT INTO social_accounts (client_id, platform, status)
        VALUES ($1, $2, 'disconnected')
        ON CONFLICT (client_id, platform) DO NOTHING`,
@@ -307,6 +315,40 @@ export async function weeklyReportAction(fd: FormData): Promise<void> {
   const to = str(fd, "to") || process.env.DEV_LOGIN_EMAIL || "owner@example.com";
   await sendWeeklyReport(client, [to]);
   redirect("/analytics?report=sent");
+}
+
+// ── competitor intelligence ────────────────────────────────────────────────
+export async function addCompetitorAction(fd: FormData): Promise<void> {
+  const { client } = await ctx(fd);
+  try {
+    await competitors.addCompetitor(client, {
+      name: str(fd, "name"),
+      platform: str(fd, "platform"),
+      handle: str(fd, "handle"),
+    });
+  } catch (err) {
+    errRedirect("/competitors", err);
+  }
+  revalidatePath("/competitors");
+  redirect("/competitors?competitor=added");
+}
+
+export async function removeCompetitorAction(fd: FormData): Promise<void> {
+  const { client } = await ctx(fd);
+  await competitors.removeCompetitor(client, str(fd, "id"));
+  revalidatePath("/competitors");
+  redirect("/competitors?competitor=removed");
+}
+
+export async function runCompetitorsAction(fd: FormData): Promise<void> {
+  const { client } = await ctx(fd);
+  try {
+    await competitors.runDaily(client, { force: str(fd, "force") === "1" });
+  } catch (err) {
+    errRedirect("/competitors", err);
+  }
+  revalidatePath("/competitors");
+  redirect("/competitors?competitor=ran");
 }
 
 export async function logoutAction(): Promise<void> {
@@ -396,7 +438,11 @@ export async function loginAction(fd: FormData): Promise<void> {
   const ip = await clientIp();
   const perIdentity = await rateLimit(`login:id:${ip}:${email}`, 6, 15 * 60 * 1000);
   const perIp = await rateLimit(`login:ip:${ip}`, 30, 15 * 60 * 1000);
-  if (!perIdentity.ok || !perIp.ok) {
+  // Audit H3: an IP-independent per-account lockout, so an attacker rotating
+  // source IPs cannot keep getting a fresh per-(ip,email) budget against one
+  // account. Legitimate users reset this on a successful sign-in.
+  const perAccount = await rateLimit(`login:email:${email}`, 12, 15 * 60 * 1000);
+  if (!perIdentity.ok || !perIp.ok || !perAccount.ok) {
     authRedirect("/login", { error: "rate", email });
   }
 
@@ -406,6 +452,7 @@ export async function loginAction(fd: FormData): Promise<void> {
   }
 
   await resetRateLimit(`login:id:${ip}:${email}`);
+  await resetRateLimit(`login:email:${email}`);
   await setSessionCookie(result.user.id);
   // A setup check that fails must not stop someone from signing in.
   redirect((await shouldOnboard(result.user).catch(() => false)) ? "/onboarding" : "/");

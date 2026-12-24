@@ -1,14 +1,22 @@
 import crypto from "node:crypto";
 
+import type { QueryResultRow } from "pg";
+
 import * as ai from "./ai";
+import { guardLegacySpend, meterLegacy } from "./billing/legacy";
 import { ensureDisclosures } from "./compliance";
 import { checkCompliance } from "./compliance";
 import { recordCost } from "./costs";
-import { one, sql } from "./db";
 import { getListing } from "./queries";
 import { renderSlideshow } from "./render";
 import { getObject, mediaUrl, putObject } from "./storage";
+import { tOne, tSql } from "./tenant";
 import type { Client, Listing, MediaAsset, Property } from "./types";
+
+const bindTenant = (clientId: string) => ({
+  one: <T extends QueryResultRow = QueryResultRow>(t: string, p: unknown[] = []) => tOne<T>(clientId, t, p),
+  sql: <T extends QueryResultRow = QueryResultRow>(t: string, p: unknown[] = []) => tSql<T>(clientId, t, p),
+});
 
 export interface ListingInput {
   address: string;
@@ -30,6 +38,7 @@ export async function createListing(
   client: Client,
   input: ListingInput,
 ): Promise<Listing> {
+  const { one } = bindTenant(client.id);
   if (!input.address?.trim()) throw new Error("address is required");
 
   const property = await one<Property>(
@@ -83,6 +92,7 @@ async function saveVideo(
   buffer: Buffer,
   meta: Record<string, unknown>,
 ): Promise<MediaAsset> {
+  const { one } = bindTenant(client.id);
   await putObject(key, buffer, "video/mp4");
   return (await one<MediaAsset>(
     `INSERT INTO media_assets (client_id, kind, storage_key, provider, meta_json)
@@ -95,8 +105,10 @@ export async function generateKit(
   client: Client,
   listingId: string,
 ): Promise<{ kitId: string; videoUrl: string; contentId: string | null }> {
-  const listing = await getListing(listingId);
+  const { one } = bindTenant(client.id);
+  const listing = await getListing(listingId, client.id);
   if (!listing || listing.client_id !== client.id) throw new Error("listing not found");
+  await guardLegacySpend(client);
 
   const address = listing.address || "New listing";
   const price = Number(listing.price || 0);
@@ -210,10 +222,12 @@ export async function generateKit(
     costUsd: 0.02,
   });
 
+  await meterLegacy(client.id, "listing_kit", listingId);
   return { kitId: kit!.id, videoUrl: mediaUrl(videoKey), contentId };
 }
 
-export async function markKitFailed(listingId: string, error: string): Promise<void> {
+export async function markKitFailed(listingId: string, clientId: string, error: string): Promise<void> {
+  const { sql } = bindTenant(clientId);
   await sql(
     `INSERT INTO listing_kits (listing_id, status, error) VALUES ($1, 'failed', $2)`,
     [listingId, error.slice(0, 2000)],
