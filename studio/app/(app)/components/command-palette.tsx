@@ -27,7 +27,7 @@ export function SearchTrigger() {
       aria-label="Open command palette"
     >
       <Icon name="search" size={15} />
-      Search…
+      <span className="search-label">Search…</span>
       <span className="kbd">Ctrl K</span>
     </button>
   );

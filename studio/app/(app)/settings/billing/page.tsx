@@ -50,7 +50,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
                 <strong>{Math.round(state.usedCredits).toLocaleString()} / {included.toLocaleString()} credits</strong>
                 <span className="tiny faint">{pct}%</span>
               </div>
-              <progress value={pct} max={100} style={{ width: "100%" }} />
+              <progress value={pct} max={100} aria-label="Credits used" />
               {state.overageCredits > 0 ? <p className="tiny">Overage this period: {Math.round(state.overageCredits).toLocaleString()} credits at {state.plan.overage_cents_per_credit}¢ each.</p> : null}
               {state.plan.hard_cap ? <p className="tiny faint">This plan stops at its included credits.</p> : null}
             </div>
@@ -73,7 +73,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         </section>
       </div>
 
-      <section className="card" style={{ marginTop: 16 }}>
+      <section className="card section-top">
         <div className="card-head"><h3>Recent billable activity</h3></div>
         <ul className="stack card-pad">
           {events.map((e) => (

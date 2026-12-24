@@ -3,7 +3,8 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { duration, money, relative, titleCase, truncate } from "@/lib/format";
 import { listCalls, resolveClient, weeklyReport } from "@/lib/queries";
-import { Phone, DollarSign, ChevronRight } from "../components/icons";
+import { Calendar, ChevronRight, DollarSign, Phone } from "../components/icons";
+import { StatCard } from "../components/stat-card";
 import { EmptyState } from "../components/empty-state";
 
 export const dynamic = "force-dynamic";
@@ -31,41 +32,19 @@ export default async function CallsPage() {
         </div>
       </div>
 
-      <div className="grid grid-3 stagger" style={{ marginBottom: 22 }}>
-        <div className="card stat hover-lift reveal delay-75">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-            <div className="tiny faint" style={{ fontWeight: 600 }}>Calls this period</div>
-            <div style={{ width: 30, height: 30, borderRadius: 9, background: "var(--accent-soft)", display: "grid", placeItems: "center", color: "var(--accent-ink)", fontWeight: 800, fontSize: 12 }}>
-              <Phone size={14} />
-            </div>
-          </div>
-          <div className="stat-value">{calls.length}</div>
-        </div>
-        <div className="card stat hover-lift reveal delay-150">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-            <div className="tiny faint" style={{ fontWeight: 600 }}>Booked</div>
-            <div style={{ width: 30, height: 30, borderRadius: 9, background: "var(--ok-soft)", display: "grid", placeItems: "center", color: "var(--ok)", fontWeight: 800, fontSize: 12 }}>
-              <Phone size={14} />
-            </div>
-          </div>
-          <div className="stat-value">{booked}</div>
-          <div className="stat-sub">
-            {calls.length ? `${Math.round((booked / calls.length) * 100)}% booking rate` : "—"}
-          </div>
-        </div>
-        <div className="card stat hover-lift reveal delay-225">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-            <div className="tiny faint" style={{ fontWeight: 600 }}>Voice spend</div>
-            <div style={{ width: 30, height: 30, borderRadius: 9, background: "var(--accent-soft)", display: "grid", placeItems: "center", color: "var(--accent-ink)", fontWeight: 800, fontSize: 12 }}>
-              <DollarSign size={14} />
-            </div>
-          </div>
-          <div className="stat-value">{money(totalCost)}</div>
-          <div className="stat-sub">{report.calls_total} calls · 7 days</div>
-        </div>
+      <div className="grid grid-3 stagger section">
+        <StatCard label="Calls this period" value={calls.length} icon={<Phone />} />
+        <StatCard
+          label="Booked"
+          value={booked}
+          sub={calls.length ? `${Math.round((booked / calls.length) * 100)}% booking rate` : "—"}
+          icon={<Calendar />}
+          tone="ok"
+        />
+        <StatCard label="Voice spend" value={money(totalCost)} sub={`${report.calls_total} calls · 7 days`} icon={<DollarSign />} />
       </div>
 
-      <div className={`card hover-lift reveal delay-300`}>
+      <div className="card reveal delay-150">
         {calls.length === 0 ? (
           <EmptyState bare icon="calls" title="No calls yet">The caller only dials leads with a phone number, no DNC flag, and inside
               quiet hours. Start one from a lead page.</EmptyState>
@@ -80,13 +59,14 @@ export default async function CallsPage() {
                   <th>Summary</th>
                   <th className="right">Cost</th>
                   <th>When</th>
+                  <th><span className="sr-only">Open</span></th>
                 </tr>
               </thead>
-              <tbody className="stagger">
+              <tbody>
                 {calls.map((call) => (
-                  <tr key={call.id} className="reveal">
+                  <tr key={call.id}>
                     <td>
-                      <Link href={`/leads/${call.lead_id}`} style={{ color: "var(--ink)" }}>
+                      <Link href={`/leads/${call.lead_id}`}>
                         {call.contact_name || "Lead"}
                       </Link>
                       <div className="tiny faint mono">{call.phone}</div>
@@ -111,7 +91,7 @@ export default async function CallsPage() {
                     <td className="right mono small">{money(call.cost_usd)}</td>
                     <td className="small muted">{relative(call.created_at)}</td>
                     <td className="right">
-                      <Link className="btn btn-icon btn-ghost" href={`/leads/${call.lead_id}`} aria-label="Open lead">
+                      <Link className="btn btn-icon btn-sm btn-ghost" href={`/leads/${call.lead_id}`} aria-label="Open lead">
                         <ChevronRight size={12} />
                       </Link>
                     </td>

@@ -7,7 +7,7 @@ import {
   listContent,
   resolveClient,
 } from "@/lib/queries";
-import { Calendar, ChevronRight } from "../components/icons";
+import { ChevronLeft, ChevronRight } from "../components/icons";
 
 export const dynamic = "force-dynamic";
 
@@ -81,102 +81,52 @@ export default async function CalendarPage({
           </p>
         </div>
         <div className="actions">
-          <Link className="btn btn-sm btn-ripple" href={`/calendar?month=${key(prev)}`}>
-            <ChevronRight size={12} style={{ transform: "rotate(180deg)", verticalAlign: -1 }} />
+          <Link className="btn" href={`/calendar?month=${key(prev)}`}>
+            <ChevronLeft size={14} />
             Previous
           </Link>
-          <Link className="btn btn-sm btn-ripple" href="/calendar">
+          <Link className="btn" href="/calendar">
             Today
           </Link>
-          <Link className="btn btn-sm btn-ripple" href={`/calendar?month=${key(next)}`}>
+          <Link className="btn" href={`/calendar?month=${key(next)}`}>
             Next
-            <ChevronRight size={12} style={{ verticalAlign: -1 }} />
+            <ChevronRight size={12} />
           </Link>
         </div>
       </div>
 
-      <div className="card hover-lift reveal delay-150" style={{ overflow: "hidden" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
-          {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-            <div
-              key={d}
-              className="tiny faint"
-              style={{ padding: "12px 10px", borderBottom: "1px solid var(--border)", textAlign: "center" }}
-            >
-              {d}
-            </div>
-          ))}
-        </div>
-        <div
-          style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderTop: "1px solid var(--border)" }}
-        >
-          {cells.map((day, i) => {
-            const isToday = day && new Date(year, month, day).toDateString() === now.toDateString();
-            const entries = day ? (byDay.get(day) ?? []) : [];
-            return (
-              <div
-                key={i}
-                style={{
-                  minHeight: 128,
-                  padding: 8,
-                  borderRight: (i + 1) % 7 === 0 ? 0 : "1px solid var(--border)",
-                  borderBottom: "1px solid var(--border)",
-                  background: isToday ? "var(--accent-soft)" : undefined,
-                  position: "relative",
-                }}
-              >
-                {day ? (
-                  <>
-                    <div
-                      className="tiny faint mono"
-                      style={{
-                        marginBottom: 6,
-                        padding: "2px 8px",
-                        borderRadius: 6,
-                        background: isToday ? "var(--accent)" : "transparent",
-                        color: isToday ? "var(--accent-ink)" : "var(--faint)",
-                        fontWeight: isToday ? 800 : 600,
-                        display: "inline-block",
-                      }}
-                    >
-                      {day}
-                    </div>
-                    {entries.slice(0, 3).map((e, n) => (
-                      <div
-                        key={n}
-                        className="tiny"
-                        style={{
-                          marginBottom: 3,
-                          padding: "3px 7px",
-                          borderRadius: 6,
-                          background: e.kind === "appt" ? "var(--warn-soft)" : "var(--surface-2)",
-                          color: e.kind === "appt" ? "var(--warn)" : "var(--text)",
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          border: "1px solid",
-                          borderColor: e.kind === "appt" ? "transparent" : "var(--border)",
-                          fontWeight: 600,
-                        }}
-                        title={`${e.time} · ${e.label}`}
-                      >
-                        {e.time} {e.label}
-                      </div>
-                    ))}
-                    {entries.length > 3 ? (
-                      <div className="tiny faint">+{entries.length - 3} more</div>
-                    ) : null}
-                  </>
-                ) : null}
-              </div>
-            );
-          })}
+      <div className="card reveal delay-150">
+        <div className="cal-scroll" tabIndex={0} role="region" aria-label="Month view">
+          <div className="cal">
+            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
+              <div key={d} className="cal-dow">{d}</div>
+            ))}
+            {cells.map((day, i) => {
+              const isToday = day && new Date(year, month, day).toDateString() === now.toDateString();
+              const entries = day ? (byDay.get(day) ?? []) : [];
+              return (
+                <div key={i} className={`cal-day${day ? "" : " out"}${isToday ? " today" : ""}`}>
+                  {day ? (
+                    <>
+                      <span className="cal-num">{day}</span>
+                      {entries.slice(0, 3).map((e, n) => (
+                        <div key={n} className={`cal-entry${e.kind === "appt" ? " appt" : ""}`} title={`${e.time} · ${e.label}`}>
+                          {e.time} {e.label}
+                        </div>
+                      ))}
+                      {entries.length > 3 ? <div className="tiny faint">+{entries.length - 3} more</div> : null}
+                    </>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       <div className="inline small muted" style={{ marginTop: 14 }}>
-        <span className="badge badge-outline">post</span>
-        <span className="badge badge-warn">appointment</span>
+        <span className="badge badge-accent">Post</span>
+        <span className="badge badge-warn">Appointment</span>
       </div>
     </>
   );

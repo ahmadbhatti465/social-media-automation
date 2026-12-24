@@ -4,7 +4,8 @@ import { money, num } from "@/lib/format";
 import { analytics, resolveClient, weeklyReport } from "@/lib/queries";
 
 import { Funnel } from "../components/funnel";
-import { Users, Clock, Phone, DollarSign, ChevronRight } from "../components/icons";
+import { BarChart, Clock, DollarSign, FileText, Mail, Phone, Users } from "../components/icons";
+import { StatCard } from "../components/stat-card";
 
 export const dynamic = "force-dynamic";
 
@@ -28,50 +29,36 @@ export default async function AnalyticsPage({
       <div className="page-head animate-in delay-75">
         <div>
           <h1>Analytics</h1>
-          <p>Seven-day performance, this month's funnel, and what running it costs.</p>
+          <p>Seven-day performance, this month&apos;s funnel, and what running it costs.</p>
         </div>
         <div className="actions">
           <form action={weeklyReportAction}>
             <input type="hidden" name="client_id" value={client.id} />
-            <button className="btn btn-primary btn-ripple" type="submit">
-              <Users size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
+            <button className="btn btn-primary" type="submit">
+              <Mail size={14} />
               Email this report
-              <ChevronRight size={14} style={{ verticalAlign: -1, marginLeft: 6 }} />
             </button>
           </form>
         </div>
       </div>
 
-      <div className="grid grid-4 stagger" style={{ marginBottom: 22 }}>
-        <Metric value={num(report.leads_total)} label="Leads · 7 days" sub={`${report.month_leads} this month`} icon={<Users size={20} />} delay="75" />
-        <Metric
+      <div className="grid grid-4 stat-grid stagger section">
+        <StatCard value={report.leads_total} label="Leads · 7 days" sub={`${report.month_leads} this month`} icon={<Users />} />
+        <StatCard
           value={report.median_first_contact_s ? `${Math.round(report.median_first_contact_s)}s` : "—"}
           label="Median first contact"
           sub="Target is under 60 seconds"
-          icon={<Clock size={20} />}
-          delay="150"
+          icon={<Clock />}
         />
-        <Metric
-          value={num(report.appointments_booked)}
-          label="Appointments · 7 days"
-          sub={`${report.calls_booked} from calls`}
-          icon={<Phone size={20} />}
-          delay="225"
-        />
-        <Metric
-          value={money(report.cost_usd)}
-          label="API spend · 7 days"
-          sub={`${money(f?.cost_month ?? 0)} month to date`}
-          icon={<DollarSign size={20} />}
-          delay="300"
-        />
+        <StatCard value={report.appointments_booked} label="Appointments · 7 days" sub={`${report.calls_booked} from calls`} icon={<Phone />} />
+        <StatCard value={money(report.cost_usd)} label="API spend · 7 days" sub={`${money(f?.cost_month ?? 0)} month to date`} icon={<DollarSign />} />
       </div>
 
-      <div className="grid grid-2" style={{ alignItems: "start" }}>
-        <FunnelCard delay="375" f={f} />
-        <SpendCard delay="450" f={f} costs={stats.costs} client={client} />
-        <ContentCard delay="525" f={f} report={report} />
-        <SourcesCard delay="600" report={report} />
+      <div className="grid grid-2 stagger" style={{ alignItems: "start" }}>
+        <FunnelCard f={f} />
+        <SpendCard f={f} costs={stats.costs} client={client} />
+        <ContentCard f={f} report={report} />
+        <SourcesCard report={report} />
       </div>
 
       <p className="tiny faint" style={{ marginTop: 20 }}>
@@ -81,36 +68,12 @@ export default async function AnalyticsPage({
   );
 }
 
-function Metric({ value, label, sub, icon, delay = "75" }: { value: string; label: string; sub?: string; icon: React.ReactNode; delay?: string }) {
+function FunnelCard({ f }: { f: any }) {
   return (
-    <div className={`card stat hover-lift reveal delay-${delay}`}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-        <div className="tiny faint" style={{ fontWeight: 600 }}>{label}</div>
-        <div
-          style={{
-            width: 30, height: 30, borderRadius: 9,
-            background: "var(--accent-soft)",
-            display: "grid", placeItems: "center",
-            color: "var(--accent-ink)", fontWeight: 800, fontSize: 13,
-          }}
-        >
-          {icon}
-        </div>
-      </div>
-      <div className="stat-value" data-target={isNaN(Number(value)) ? 0 : Number(value)}>
-        {value}
-      </div>
-      {sub ? <div className="stat-sub">{sub}</div> : null}
-    </div>
-  );
-}
-
-function FunnelCard({ delay, f }: { delay: string; f: any }) {
-  return (
-    <div className={`card hover-lift reveal delay-${delay}`}>
+    <section className="card">
       <div className="card-head">
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Users size={16} />
+        <div className="card-title">
+          <BarChart size={16} />
           <h2>Funnel · all time</h2>
         </div>
         <span className="badge">{f?.leads ?? 0} leads</span>
@@ -132,15 +95,15 @@ function FunnelCard({ delay, f }: { delay: string; f: any }) {
           → won {f?.booked ? `${Math.round(((f.won ?? 0) / f.booked) * 100)}%` : "—"}
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
-function SpendCard({ delay, f, costs, client }: { delay: string; f: any; costs: any[]; client: any }) {
+function SpendCard({ f, costs, client }: { f: any; costs: any[]; client: any }) {
   return (
-    <div className={`card hover-lift reveal delay-${delay}`}>
+    <section className="card">
       <div className="card-head">
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="card-title">
           <DollarSign size={16} />
           <h2>Spend by pipeline</h2>
         </div>
@@ -148,14 +111,14 @@ function SpendCard({ delay, f, costs, client }: { delay: string; f: any; costs: 
       </div>
       <div className="card-pad">
         {costs.length === 0 ? (
-          <p className="small muted" style={{ margin: 0 }}>
+          <p className="small muted">
             No costs recorded this month.
           </p>
         ) : (
-          <table className="table" style={{ marginTop: 8 }}>
+          <div className="table-wrap"><table className="table compact">
             <thead>
               <tr>
-                <th style={{ width: "1px" }}>Pipeline</th>
+                <th>Pipeline</th>
                 <th>Provider</th>
                 <th className="right">Units</th>
                 <th className="right">Cost</th>
@@ -171,7 +134,7 @@ function SpendCard({ delay, f, costs, client }: { delay: string; f: any; costs: 
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
         <hr className="hr" />
         <div className="small muted">
@@ -179,60 +142,60 @@ function SpendCard({ delay, f, costs, client }: { delay: string; f: any; costs: 
           {money(Math.max(0, client.monthly_cost_cap_usd - (f?.cost_month ?? 0)))} remaining
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
-function ContentCard({ delay, f, report }: { delay: string; f: any; report: any }) {
+function ContentCard({ f, report }: { f: any; report: any }) {
   return (
-    <div className={`card hover-lift reveal delay-${delay}`}>
+    <section className="card">
       <div className="card-head">
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Users size={16} />
+        <div className="card-title">
+          <FileText size={16} />
           <h2>Content</h2>
         </div>
       </div>
-      <div className="card-pad stack">
+      <div className="card-pad list">
         <Row label="Total items" value={num(f?.content_total ?? 0)} />
         <Row label="Waiting approval" value={num(f?.content_pending ?? 0)} />
         <Row label="Published" value={num(f?.content_published ?? 0)} />
         <Row label="Listings launched" value={num(report.listings_launched)} />
         <Row label="Assets published · 7 days" value={num(report.assets_published)} />
       </div>
-    </div>
+    </section>
   );
 }
 
-function SourcesCard({ delay, report }: { delay: string; report: any }) {
+function SourcesCard({ report }: { report: any }) {
   return (
-    <div className={`card hover-lift reveal delay-${delay}`}>
+    <section className="card">
       <div className="card-head">
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="card-title">
           <Users size={16} />
           <h2>Leads by source</h2>
         </div>
       </div>
-      <div className="card-pad stack">
+      <div className="card-pad list">
         {report.leads_by_source.length === 0 ? (
-          <p className="small muted" style={{ margin: 0 }}>
+          <p className="small muted">
             No leads recorded yet.
           </p>
         ) : (
           report.leads_by_source.map((row: any) => (
-            <div className="spread small" key={row.source} style={{ padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
+            <div className="list-row small" key={row.source}>
               <span className="muted">{row.source}</span>
               <b className="mono">{row.count}</b>
             </div>
           ))
         )}
       </div>
-    </div>
+    </section>
   );
 }
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="spread small">
+    <div className="list-row small">
       <span className="muted">{label}</span>
       <b className="mono">{value}</b>
     </div>

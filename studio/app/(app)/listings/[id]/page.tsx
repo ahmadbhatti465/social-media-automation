@@ -5,7 +5,7 @@ import { generateKitAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
 import { fmtDate, money, titleCase } from "@/lib/format";
 import { getListing, getListingKit, resolveClient } from "@/lib/queries";
-import { ImagePlus, ChevronRight, Play } from "../../components/icons";
+import { Icon, ImagePlus } from "../../components/icons";
 
 export const dynamic = "force-dynamic";
 
@@ -36,11 +36,12 @@ export default async function ListingDetailPage({
     <>
       <div className="page-head animate-in delay-75">
         <div>
-          <Link className="small muted" href="/listings">
-            ← Listings
+          <Link className="back-link" href="/listings">
+            <Icon name="arrow-left" size={14} />
+            Listings
           </Link>
-          <h1 style={{ marginTop: 6 }}>{listing.address}</h1>
-          <p style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <h1>{listing.address}</h1>
+          <p className="meta">
             <span className="badge">{listing.city}</span>
             <span className="badge">{money(listing.price)}</span>
             <span className="badge">{listing.beds} bd · {listing.baths} ba</span>
@@ -52,8 +53,8 @@ export default async function ListingDetailPage({
           <form action={generateKitAction}>
             <input type="hidden" name="client_id" value={client.id} />
             <input type="hidden" name="id" value={listing.id} />
-            <button className="btn btn-primary btn-ripple" type="submit">
-              <Play size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
+            <button className="btn btn-primary" type="submit">
+              <Icon name="sparkles" />
               {kit ? "Regenerate kit" : "Generate kit"}
             </button>
           </form>
@@ -62,28 +63,28 @@ export default async function ListingDetailPage({
 
       <div className="deck reveal">
         <div className="stack">
-          <div className="card" style={{ overflow: "hidden" }}>
+          <div className="card"><div className="cover cover-lg">
             {kit?.video_urls?.[0] ? (
-              <video src={kit.video_urls[0]} controls playsInline style={{ width: "100%", height: 320, objectFit: "cover" }} />
+              <video src={kit.video_urls[0]} controls playsInline />
             ) : listing.photos?.[0]?.key ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={`/api/media/${listing.photos[0].key}`} alt="" style={{ width: "100%", height: 320, objectFit: "cover" }} />
+              <img src={`/api/media/${listing.photos[0].key}`} alt="" />
             ) : (
-              <div className="media-placeholder" style={{ height: 320, padding: 0 }}>
-                <ImagePlus size={28} style={{ opacity: 0.45, marginBottom: 10, display: "block" }} />
+              <div className="media-placeholder">
+                <ImagePlus size={28} />
                 <span>No photos yet. The kit needs at least three.</span>
               </div>
             )}
-          </div>
+          </div></div>
 
           {listing.photos?.length ? (
-            <div className="card card-pad hover-lift">
-              <div className="label" style={{ marginBottom: 8 }}>
+            <div className="card card-pad">
+              <div className="label card-label">
                 Photos ({listing.photos.length})
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
+              <div className="media-grid">
                 {listing.photos.slice(0, 12).map((p) => (
-                  <div key={p.key} className="media media-square hover-lift" style={{ aspectRatio: "1 / 1" }}>
+                  <div key={p.key} className="media media-square">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={`/api/media/${p.key}`} alt={p.alt || ""} />
                   </div>
@@ -94,7 +95,7 @@ export default async function ListingDetailPage({
         </div>
 
         <div className="stack">
-          <div className="card card-pad hover-lift">
+          <div className="card card-pad">
             <div className="spread" style={{ marginBottom: 10 }}>
               <b className="small">Launch kit</b>
               <span className={`badge ${kit?.status === "ready" ? "badge-ok" : "badge-warn"}`}>
@@ -103,7 +104,7 @@ export default async function ListingDetailPage({
             </div>
 
             {kit ? (
-              <div className="stack">
+              <div className="list">
                 <Row label="Video" value={kit.video_urls?.length ? `${kit.video_urls.length} rendered` : "—"} />
                 <Row label="Carousel" value={`${assets.carousel?.length || 0} slides`} />
                 <Row label="Flyer" value={assets.flyer?.note || "HTML print"} />
@@ -112,7 +113,7 @@ export default async function ListingDetailPage({
                 {kit.error ? <div className="notice notice-danger small" style={{ marginTop: 10 }}>{kit.error}</div> : null}
               </div>
             ) : (
-              <p className="small muted" style={{ margin: 0 }}>
+              <p className="small muted">
                 Generate the kit to render the video, carousel, flyer and email copy.
                 It will appear in Approvals when compliance passes.
               </p>
@@ -120,30 +121,30 @@ export default async function ListingDetailPage({
           </div>
 
           {assets.gbp_post ? (
-            <div className="card card-pad hover-lift">
-              <div className="label" style={{ marginBottom: 6 }}>
+            <div className="card card-pad">
+              <div className="label card-label">
                 Google Business post
               </div>
-              <p className="small" style={{ margin: 0, whiteSpace: "pre-wrap" }}>
+              <p className="small prewrap">
                 {assets.gbp_post}
               </p>
             </div>
           ) : null}
 
           {assets.marketplace ? (
-            <div className="card card-pad hover-lift">
-              <div className="label" style={{ marginBottom: 6 }}>
+            <div className="card card-pad">
+              <div className="label card-label">
                 Marketplace copy
               </div>
-              <p className="small" style={{ margin: 0, whiteSpace: "pre-wrap" }}>
+              <p className="small prewrap">
                 {assets.marketplace}
               </p>
             </div>
           ) : null}
 
           {assets.hashtags?.length ? (
-            <div className="card card-pad hover-lift">
-              <div className="label" style={{ marginBottom: 6 }}>
+            <div className="card card-pad">
+              <div className="label card-label">
                 Hashtags
               </div>
               <div className="platforms">
@@ -163,7 +164,7 @@ export default async function ListingDetailPage({
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="spread small" style={{ padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
+    <div className="list-row small">
       <span className="muted">{label}</span>
       <span>{value}</span>
     </div>

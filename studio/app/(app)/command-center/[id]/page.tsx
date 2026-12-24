@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { resolveClient } from "@/lib/queries";
 import { getGoal, goalCostUsd, goalPosts } from "@/lib/goals/queries";
 import { fmtTime, titleCase } from "@/lib/format";
+import { Icon } from "../../components/icons";
 import { statusBadge } from "../status-badge";
 import { AgentStream } from "./stream";
 
@@ -31,16 +32,16 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
     <>
       <div className="page-head animate-in delay-75">
         <div>
-          <p className="tiny"><Link href="/command-center">← All goals</Link></p>
+          <Link className="back-link" href="/command-center"><Icon name="arrow-left" size={14} />All goals</Link>
           <h1>{goal.objective}</h1>
-          <p>{statusBadge(goal.status)} {goal.platforms.map(titleCase).join(", ")} · AI cost ${cost.toFixed(2)} of ${Number(goal.cost_cap_usd).toFixed(0)} cap</p>
-          {goal.status === "FAILED" ? <p className="tiny" style={{ color: "var(--danger, #c0392b)" }}>{goal.failure_reason}</p> : null}
+          <p className="meta">{statusBadge(goal.status)} {goal.platforms.map(titleCase).join(", ")} · AI cost ${cost.toFixed(2)} of ${Number(goal.cost_cap_usd).toFixed(0)} cap</p>
+          {goal.status === "FAILED" ? <p className="tiny danger-text">{goal.failure_reason}</p> : null}
         </div>
       </div>
 
       <AgentStream goalId={id} initialStatus={goal.status} />
 
-      <section className="card" style={{ marginTop: 22 }}>
+      <section className="card section-top">
         <div className="card-head"><h3>Content queue</h3></div>
         <div className="card-pad stack">
           {posts.length === 0 ? <p className="tiny faint">Drafts appear here as the agents write them.</p> : posts.map((p) => {
@@ -51,14 +52,14 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
                 <div className="row" style={{ justifyContent: "space-between" }}>
                   <strong>{titleCase(p.platform)} · {p.scheduled_at ? fmtTime(new Date(p.scheduled_at)) : "unscheduled"}</strong>
                   <span>
-                    <span className="badge badge-warn">HIGH risk</span>{" "}
+                    <span className="badge badge-warn">High risk</span>{" "}
                     <span className={`badge ${p.approval_status === "approved" ? "badge-ok" : p.approval_status === "rejected" ? "badge-danger" : "badge-outline"}`}>{p.approval_status}</span>{" "}
                     {p.publish_status !== "none" ? <span className="badge badge-accent">{p.publish_status}</span> : null}
                   </span>
                 </div>
                 {p.media_url ? <img src={p.media_url} alt="" style={{ maxWidth: 220, borderRadius: 10 }} /> : null}
                 <p className="tiny"><em>Why the agent wrote this:</em> {p.rationale}</p>
-                {issues.length ? <p className="tiny" style={{ color: "var(--danger, #c0392b)" }}>Failed brand check: {issues.join("; ")}</p> : null}
+                {issues.length ? <p className="tiny danger-text">Failed brand check: {issues.join("; ")}</p> : null}
                 {reviewable ? (
                   <form action={reviewPostAction} className="stack">
                     <input type="hidden" name="post_id" value={p.id} />
@@ -70,8 +71,8 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
                       <button className="btn btn-ghost" name="op" value="reject">Reject</button>
                     </div>
                   </form>
-                ) : <p style={{ whiteSpace: "pre-wrap" }}>{p.body}</p>}
-                {p.last_error ? <p className="tiny" style={{ color: "var(--danger, #c0392b)" }}>{p.last_error}</p> : null}
+                ) : <p className="prewrap">{p.body}</p>}
+                {p.last_error ? <p className="tiny danger-text">{p.last_error}</p> : null}
               </article>
             );
           })}
@@ -79,7 +80,7 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
       </section>
 
       {replies.length ? (
-        <section className="card" style={{ marginTop: 22 }}>
+        <section className="card section-top">
           <div className="card-head"><h3>Comment replies</h3></div>
           <div className="card-pad stack">
             {replies.map((r) => (
@@ -89,7 +90,7 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
                   <form action={replyAction} className="stack">
                     <input type="hidden" name="goal_id" value={id} /><input type="hidden" name="reply_id" value={r.id} />
                     <textarea className="input" name="text" rows={2} defaultValue={r.draft} aria-label="Reply" />
-                    {r.error ? <p className="tiny" style={{ color: "var(--danger, #c0392b)" }}>{r.error}</p> : null}
+                    {r.error ? <p className="tiny danger-text">{r.error}</p> : null}
                     <div className="row" style={{ gap: 8 }}>
                       <button className="btn btn-primary" name="op" value="send">Send reply</button>
                       <button className="btn btn-ghost" name="op" value="skip">Skip</button>
@@ -102,17 +103,17 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
         </section>
       ) : null}
 
-      <section className="card" style={{ marginTop: 22 }}>
+      <section className="card section-top">
         <div className="card-head"><h3>Outcome &amp; ROI</h3></div>
         <div className="card-pad stack">
           {goal.kpi_targets?.target ? <p className="tiny">Target: {goal.kpi_targets.target}</p> : null}
-          <table className="table">
+          <div className="table-wrap"><table className="table">
             <thead><tr><th>Impressions</th><th>Reach</th><th>Clicks</th><th>Engagement rate</th><th>Leads</th><th>AI cost</th><th>Cost / lead</th></tr></thead>
             <tbody><tr>
               <td>{sum("impressions")}</td><td>{sum("reach")}</td><td>{sum("clicks")}</td><td>{eng}%</td><td>{sum("leads")}</td>
               <td>${cost.toFixed(2)}</td><td>{sum("leads") ? `$${(cost / sum("leads")).toFixed(2)}` : "—"}</td>
             </tr></tbody>
-          </table>
+          </table></div>
           {published.length === 0 ? <p className="tiny faint">Metrics appear after posts are published and monitored.</p> : null}
           {recs.length ? recs.map((r, i) => <div key={i}><strong>{r.title}</strong><p className="tiny">{r.detail}</p></div>) : null}
         </div>

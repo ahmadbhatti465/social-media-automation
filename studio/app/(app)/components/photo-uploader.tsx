@@ -41,9 +41,8 @@ export function PhotoUploader({ name = "photos" }: { name?: string }) {
       <input type="hidden" name={name} value={JSON.stringify(photos)} />
 
       <label
-        className="card dropzone hover-lift"
+        className="dropzone"
         onClick={(e) => { if (e.target === e.currentTarget) fileInput.current?.click(); }}
-        style={{ cursor: "pointer" }}
       >
         <input
           ref={fileInput}
@@ -53,25 +52,19 @@ export function PhotoUploader({ name = "photos" }: { name?: string }) {
           hidden
           onChange={(e) => upload(e.target.files)}
         />
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-          <div style={{ width: 40, height: 40, borderRadius: 12, background: "var(--surface-2)", border: "1px solid var(--border)", display: "grid", placeItems: "center", color: "var(--muted)" }}>
-            <Image size={20} />
-          </div>
-          <b className="small" style={{ color: "var(--ink)" }}>
-            {busy ? `Uploading ${busy}…` : "Add listing photos"}
-          </b>
-          <div className="tiny faint">JPG or PNG · first photo becomes the cover</div>
-        </div>
+        <span className="icon-tile"><Image /></span>
+        <b className="small">{busy ? `Uploading ${busy}…` : "Add listing photos"}</b>
+        <span className="tiny faint">JPG or PNG · first photo becomes the cover</span>
       </label>
 
       {error ? <div className="notice notice-danger small">{error}</div> : null}
 
       {photos.length ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
+        <div className="media-grid">
           {photos.map((p) => (
-            <div key={p.key} className="media media-square hover-lift" style={{ position: "relative" }}>
+            <div key={p.key} className="media media-square">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/api/media/${p.key}`} alt={p.alt || ""} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              <img src={`/api/media/${p.key}`} alt={p.alt || ""} />
             </div>
           ))}
         </div>

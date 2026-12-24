@@ -51,7 +51,7 @@ export default async function CommandCenter() {
             <input className="input" name="tone" placeholder="Brand voice (e.g. warm, direct, no jargon)" />
             <input className="input" name="banned" placeholder="Banned words, comma-separated" />
             <input className="input" name="kpi" placeholder="Success metric (e.g. 50 link clicks)" />
-            <button className="btn btn-primary btn-ripple" type="submit">Launch agents</button>
+            <button className="btn btn-primary" type="submit">Launch agents</button>
           </form>
         </section>
 
@@ -62,16 +62,16 @@ export default async function CommandCenter() {
             <label className="tiny"><input type="checkbox" name="autopilot" defaultChecked={!!settings?.autopilot_mode} /> <strong>Autopilot</strong> — publish posts that pass the brand check without asking</label>
             <label className="tiny"><input type="checkbox" name="medium_auto" defaultChecked={!!settings?.medium_auto} /> Auto-run medium-risk actions (e.g. boosting within budget)</label>
             <label className="tiny"><input type="checkbox" name="auto_reply" defaultChecked={!!settings?.auto_reply_enabled} /> Auto-reply to routine FAQ comments (needs medium-risk auto-run or Autopilot; everything else is queued for you)</label>
-            <button className="btn" type="submit" disabled={!hasRole(user.role, "admin")}>Save</button>
+            <button className="btn btn-primary" type="submit" disabled={!hasRole(user.role, "admin")}>Save</button>
             {!hasRole(user.role, "admin") ? <p className="tiny faint">Only workspace admins can change this.</p> : null}
           </form>
         </section>
       </div>
 
-      <section className="card" style={{ marginTop: 22 }}>
-        <div className="card-head"><h3>Connected accounts</h3><Link href="/command-center/memory" className="tiny">Brand memory →</Link></div>
+      <section className="card section-top">
+        <div className="card-head"><h3>Connected accounts</h3><Link href="/command-center/memory">Brand memory →</Link></div>
         <div className="card-pad stack">
-          <table className="table">
+          <div className="table-wrap"><table className="table">
             <tbody>
               {PLATFORM_IDS.map((id) => {
                 const a = ADAPTERS[id];
@@ -80,7 +80,7 @@ export default async function CommandCenter() {
                   <tr key={id}>
                     <td>{a.label}</td>
                     <td>{c ? <>Connected as <strong>{c.label}</strong>{c.expiresAt ? <span className="tiny faint"> · token renews automatically</span> : null}</> : a.configured() ? <span className="faint">Not connected — posts go through Postiz if set up</span> : <span className="faint">Not configured on this server</span>}</td>
-                    <td style={{ textAlign: "right" }}>
+                    <td className="right">
                       {c ? (
                         <form action={disconnectAction}><input type="hidden" name="platform" value={id} /><button className="btn btn-ghost" type="submit" disabled={!hasRole(user.role, "admin")}>Disconnect</button></form>
                       ) : a.configured() && hasRole(user.role, "admin") ? <a className="btn" href={`/api/oauth/${id}/start`}>Connect</a> : null}
@@ -89,16 +89,16 @@ export default async function CommandCenter() {
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
           <p className="tiny faint">Connected accounts publish directly and report real metrics. Disconnecting deletes our stored tokens; also remove the app in the platform&apos;s settings to revoke access.</p>
         </div>
       </section>
 
-      <section className="card" style={{ marginTop: 22 }}>
+      <section className="card section-top">
         <div className="card-head"><h3>Goals</h3></div>
         <div className="card-pad">
           {goals.length === 0 ? <p className="tiny faint">No goals yet. Launch your first one above.</p> : (
-            <table className="table">
+            <div className="table-wrap"><table className="table">
               <thead><tr><th>Objective</th><th>Platforms</th><th>Status</th><th>Posts</th><th>AI cost</th><th>Started</th></tr></thead>
               <tbody>
                 {goals.map((g) => (
@@ -112,7 +112,7 @@ export default async function CommandCenter() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </div>
       </section>

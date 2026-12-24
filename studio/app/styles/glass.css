@@ -1,0 +1,62 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   Glass surfaces
+
+   A surface is four things together: a translucent fill, a sheen that fades
+   from the top-left light source, a bright rim, and a tinted shadow. Blur is
+   spent only on surfaces that sit directly on the backdrop or float above
+   content. Anything nested inside a panel uses a flat --fill or --well.
+
+     panel    cards, tables, sidebar        --glass-panel
+     raised   top bar, auth panel           --glass-raised
+     overlay  palette, toasts, menus, dock  --glass-overlay
+══════════════════════════════════════════════════════════════════════════ */
+.glass, .card, .table-wrap, .sidebar, .admin-bar,
+.glass-raised, .topbar, .login-panel,
+.glass-overlay, .cmdk, .toast, .hotkeys {
+  --tier: var(--glass-panel);
+  background: linear-gradient(155deg, var(--glass-sheen), transparent 46%), var(--tier);
+  border: 1px solid var(--rim);
+  -webkit-backdrop-filter: var(--blur-panel);
+  backdrop-filter: var(--blur-panel);
+  box-shadow: var(--lit-edge), var(--shadow);
+}
+.glass-raised, .topbar, .login-panel { --tier: var(--glass-raised); }
+.glass-overlay, .cmdk, .toast, .hotkeys {
+  --tier: var(--glass-overlay);
+  -webkit-backdrop-filter: var(--blur-overlay);
+  backdrop-filter: var(--blur-overlay);
+  box-shadow: var(--lit-edge), var(--shadow-overlay);
+}
+
+/* ── card ─────────────────────────────────────────────────────────────── */
+.card {
+  position: relative; overflow: hidden; border-radius: var(--radius-lg);
+  transition: transform var(--base) var(--ease), box-shadow var(--base) var(--ease), border-color var(--base) var(--ease);
+}
+/* Only cards that behave like one object lift. Panels holding forms and lists
+   stay put, so controls never move under the pointer. */
+a.card:hover, article.card:hover, .stat:hover { transform: translateY(-3px); box-shadow: var(--lit-edge), var(--shadow-lift); border-color: var(--accent-line); }
+a.card:active { transform: translateY(-1px); }
+
+.card-pad { padding: var(--pad); }
+.card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 56px; padding: 12px var(--pad); border-bottom: 1px solid var(--edge);
+}
+.card > * + .card-head { border-top: 1px solid var(--edge); }
+.card-head h2, .card-head h3 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.012em; }
+.card-head > a { flex: 0 0 auto; color: var(--muted); font-size: 13px; font-weight: 600; transition: color var(--fast); }
+.card-head > a:hover { color: var(--accent); }
+.card-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.card-title svg { flex: 0 0 auto; color: var(--accent); }
+
+/* Glass inside glass: no second blur, just a quieter fill. */
+.card .card, .card .table-wrap {
+  background: var(--fill-1); border-color: var(--edge); border-radius: var(--radius);
+  -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
+}
+.card .card:hover { transform: none; }
+/* A table that is the whole card runs edge to edge. */
+.card > .table-wrap { background: none; border: 0; border-radius: 0; box-shadow: none; }
+.card-foot { padding: 16px var(--pad); border-top: 1px solid var(--edge); }
+.card-label { margin-bottom: 12px; color: var(--ink); font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em; }

@@ -65,7 +65,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
       </div>
       {sp.error ? <div className="notice notice-danger" role="alert">{sp.error}</div> : null}
       <section className="card">
-        <ol className="stack card-pad" style={{ listStyle: "none" }}>
+        <ol className="stack card-pad">
           {o.steps.map((s, i) => (
             <li key={s.id}>
               {s.done ? <p>{i + 1}. {s.title} <span className="badge badge-ok">done</span></p> : (

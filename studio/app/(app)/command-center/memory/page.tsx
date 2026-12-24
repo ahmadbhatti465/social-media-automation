@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { resolveClient } from "@/lib/queries";
 import { listMemory, activeModel, MEMORY_KINDS } from "@/lib/memory";
 import { fmtTime, titleCase } from "@/lib/format";
+import { Icon } from "../../components/icons";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export default async function MemoryPage() {
     <>
       <div className="page-head animate-in delay-75">
         <div>
-          <p className="tiny"><Link href="/command-center">← Command Center</Link></p>
+          <Link className="back-link" href="/command-center"><Icon name="arrow-left" size={14} />Command Center</Link>
           <h1>Brand memory</h1>
           <p>Agents search this for what is relevant to each post, so keep entries short and specific. Search model: <code>{activeModel()}</code>.</p>
         </div>

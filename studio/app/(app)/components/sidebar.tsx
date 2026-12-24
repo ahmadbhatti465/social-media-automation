@@ -2,74 +2,138 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { logoutAction } from "@/lib/actions";
 import { initials } from "@/lib/format";
 
 import type { NavItem } from "../nav";
-import { Nav } from "../nav";
-import { Menu, XIcon, LayoutDashboard } from "./icons";
+import { isActive, Nav } from "../nav";
+import { Icon } from "./icons";
 import { SearchTrigger } from "./command-palette";
 import { ThemeToggle } from "./theme-toggle";
 
-interface SidebarProps {
+interface AppFrameProps {
   user: { name?: string | null; email?: string | null; role?: string };
   client: { name?: string | null; brokerage?: string | null };
   pending: number;
   items: NavItem[];
+  children: React.ReactNode;
 }
 
-export function Sidebar({ user, client, pending, items }: SidebarProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+/** Sidebar, top bar and content column. Below 980px the sidebar becomes a drawer. */
+export function AppFrame({ user, client, pending, items, children }: AppFrameProps) {
+  const [open, setOpen] = useState(false);
   const pathname = usePathname();
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const current = items.find((item) => isActive(item.href, pathname));
+
+  // Pages that already lead with their own review button don't need a second one.
+  const showReview = pending > 0 && pathname !== "/" && !pathname.startsWith("/approvals");
+
+  const close = () => {
+    setOpen(false);
+    menuButton.current?.focus();
+  };
 
   useEffect(() => {
-    setSidebarOpen(false);
+    setOpen(false);
   }, [pathname]);
 
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButton.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    // Growing past the breakpoint turns the drawer back into a sidebar.
+    const wide = window.matchMedia("(min-width: 981px)");
+    const onWide = () => setOpen(false);
+    window.addEventListener("keydown", onKeyDown);
+    wide.addEventListener("change", onWide);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKeyDown);
+      wide.removeEventListener("change", onWide);
+    };
+  }, [open]);
+
   return (
-    <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
-      <button
-        onClick={() => setSidebarOpen((o) => !o)}
-        className="btn-icon"
-        aria-label="Toggle navigation"
-        style={{
-          position: "fixed",
-          top: 14,
-          left: 14,
-          zIndex: 50,
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-        }}
-      >
-        {sidebarOpen ? <XIcon size={18} /> : <Menu size={18} />}
-      </button>
-      <Link href="/" className="brandmark">
-        <LayoutDashboard size={20} style={{ marginRight: 8, verticalAlign: -1 }} />
-        Studio
-        <span>{client.name ? `${client.name} · ${client.brokerage || "Independent"}` : "Real Estate Automation"}</span>
-      </Link>
+    <div className="shell">
+      <div className={`sidebar-backdrop${open ? " show" : ""}`} onClick={close} aria-hidden="true" />
 
-      <SearchTrigger />
-
-      <Nav items={items} />
-
-      <div className="sidebar-foot">
-        <div className="who">
-          <div className="avatar">{initials(user.name || user.email || "U")}</div>
-          <div>
-            <b>{user.name || user.email}</b>
-            <small>{user.role}</small>
-          </div>
-        </div>
-        <ThemeToggle />
-        <form action={logoutAction}>
-          <button className="btn btn-ghost btn-sm btn-block" type="submit">
-            Sign out
+      <aside id="app-sidebar" className={`sidebar${open ? " open" : ""}`} aria-label="Main navigation">
+        <div className="sidebar-top">
+          <Link href="/" className="brandmark">
+            <span className="brand-tile">
+              <Icon name="zap" size={19} strokeWidth={2} />
+            </span>
+            <span className="brand-text">
+              <b>Studio</b>
+              <span>{client.name ? `${client.name} · ${client.brokerage || "Independent"}` : "Real Estate Automation"}</span>
+            </span>
+          </Link>
+          <button ref={closeButton} type="button" className="btn btn-ghost btn-icon sidebar-close" onClick={close} aria-label="Close menu">
+            <Icon name="close" size={18} />
           </button>
-        </form>
-      </div>
-    </aside>
+        </div>
+
+        <div className="sidebar-scroll">
+          <Nav items={items} onNavigate={() => setOpen(false)} />
+        </div>
+
+        <div className="sidebar-foot">
+          <div className="spread" style={{ flexWrap: "nowrap" }}>
+            <div className="who">
+              <div className="avatar" aria-hidden="true">{initials(user.name || user.email || "U")}</div>
+              <div>
+                <b>{user.name || user.email}</b>
+                <small>{user.role}</small>
+              </div>
+            </div>
+            <form action={logoutAction}>
+              <button className="btn btn-ghost btn-icon btn-sm" type="submit" aria-label="Sign out" title="Sign out">
+                <Icon name="logout" size={16} />
+              </button>
+            </form>
+          </div>
+          <ThemeToggle />
+        </div>
+      </aside>
+
+      <main className="main">
+        <header className="topbar">
+          <button
+            ref={menuButton}
+            type="button"
+            className="btn btn-ghost btn-icon menu-btn"
+            onClick={() => setOpen(true)}
+            aria-label="Open menu"
+            aria-expanded={open}
+            aria-controls="app-sidebar"
+          >
+            <Icon name="menu" size={19} />
+          </button>
+          <div className="crumb">
+            <span>{client.brokerage || client.name || "Studio"}</span>
+            <Icon name="chevron-right" size={14} />
+            <b>{current?.label ?? (pathname.startsWith("/runs/") ? "Run" : pathname === "/onboarding" ? "Get started" : "Studio")}</b>
+          </div>
+          <div className="topbar-actions">
+            <SearchTrigger />
+            {showReview ? (
+              <Link href="/approvals" className="btn btn-primary">
+                <Icon name="approvals" size={15} />
+                Review {pending}
+              </Link>
+            ) : null}
+          </div>
+        </header>
+        {children}
+      </main>
+    </div>
   );
 }

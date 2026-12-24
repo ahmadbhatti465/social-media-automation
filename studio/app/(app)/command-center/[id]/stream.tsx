@@ -25,8 +25,8 @@ export function AgentStream({ goalId, initialStatus }: { goalId: string; initial
 
   return (
     <section className="card">
-      <div className="card-head"><h3>Live agent activity</h3><span className="tiny faint">{live ? "● live" : "paused"} · {status.replaceAll("_", " ").toLowerCase()}</span></div>
-      <div className="card-pad stack" aria-live="polite" style={{ maxHeight: 360, overflow: "auto" }}>
+      <div className="card-head"><h3>Live agent activity</h3><span className="tiny faint"><span className={`live-dot${live ? " on" : ""}`} />{live ? "Live" : "Paused"} · {status.replaceAll("_", " ").toLowerCase()}</span></div>
+      <div className="card-pad stack stream" aria-live="polite">
         {steps.length === 0 ? <p className="tiny faint">Waiting for the agents to start…</p> : steps.map((s) => (
           <div key={s.seq} className="tiny" style={{ opacity: s.status === "error" ? 1 : 0.95 }}>
             <strong>{s.role}</strong> {s.tool ? <code>{s.tool}</code> : null} {s.risk_tier !== "LOW" ? <span className="badge badge-warn">{s.risk_tier}</span> : null}{" "}

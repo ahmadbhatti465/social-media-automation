@@ -16,7 +16,7 @@ export default async function ErrorsPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <div className="page-head"><div><h1>Errors</h1><p>Uncaught failures from the web app, API and worker, grouped. Credentials and personal data are removed before storing.</p></div>
-        <div className="row" style={{ gap: 8 }}><Link className={`btn btn-sm ${status === "open" ? "" : "btn-ghost"}`} href="/admin/errors">Open</Link><Link className={`btn btn-sm ${status === "resolved" ? "" : "btn-ghost"}`} href="/admin/errors?status=resolved">Resolved</Link></div></div>
+        <div className="actions"><Link className={`btn btn-sm ${status === "open" ? "" : "btn-ghost"}`} href="/admin/errors">Open</Link><Link className={`btn btn-sm ${status === "resolved" ? "" : "btn-ghost"}`} href="/admin/errors?status=resolved">Resolved</Link></div></div>
       <Notice sp={sp} />
       <div className="table-wrap"><table className="table">
         <thead><tr><th>Error</th><th>Where</th><th>Times</th><th>Workspaces</th><th>Last seen</th><th><span className="sr-only">Action</span></th></tr></thead>

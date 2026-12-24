@@ -7,7 +7,7 @@ import { listContent, resolveClient } from "@/lib/queries";
 
 import { ApprovalCard } from "../components/approval-card";
 import { ApprovalHotkeys } from "./components/approval-hotkeys";
-import { Play, ChevronRight } from "../components/icons";
+import { Icon } from "../components/icons";
 import { EmptyState } from "../components/empty-state";
 
 export const dynamic = "force-dynamic";
@@ -54,8 +54,8 @@ export default async function ApprovalsPage({
           <form action={ideateAction}>
             <input type="hidden" name="client_id" value={client.id} />
             <input type="hidden" name="count" value="3" />
-            <button className="btn btn-ripple" type="submit">
-              <Play size={14} style={{ verticalAlign: -1, marginRight: 6 }} />
+            <button className="btn" type="submit">
+              <Icon name="sparkles" />
               Draft 3 ideas
             </button>
           </form>
@@ -63,27 +63,27 @@ export default async function ApprovalsPage({
             <form action={batchApproveAction}>
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="ids" value={approvable.map((i) => i.id).join(",")} />
-              <button className="btn btn-primary btn-ripple" type="submit">
+              <button className="btn btn-primary" type="submit">
+                <Icon name="check" />
                 Approve all {approvable.length}
-                <ChevronRight size={14} style={{ verticalAlign: -1, marginLeft: 6 }} />
               </button>
             </form>
           ) : null}
         </div>
       </div>
 
-      <div className="inline stagger animate-in delay-150" style={{ marginBottom: 20 }}>
+      <nav className="tabs animate-in delay-150" aria-label="Filter the queue">
         {FILTERS.map((f) => (
           <Link
             key={f.key}
             href={`/approvals?filter=${f.key}`}
-            className={`badge ${filter.key === f.key ? " badge-accent" : " badge-outline"}`}
-            style={{ textDecoration: "none", cursor: "pointer" }}
+            className={`tab${filter.key === f.key ? " active" : ""}`}
+            aria-current={filter.key === f.key ? "page" : undefined}
           >
             {f.label}
           </Link>
         ))}
-      </div>
+      </nav>
 
       {items.length === 0 ? (
         <EmptyState icon="approvals" title="Nothing here" className="animate-in delay-225">Draft a few ideas, or wait for the scheduled content engine to fill the queue.</EmptyState>

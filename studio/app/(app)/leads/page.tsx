@@ -3,7 +3,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { relative, titleCase } from "@/lib/format";
 import { listLeads, resolveClient } from "@/lib/queries";
-import { Search, ChevronRight } from "../components/icons";
+import { ChevronRight } from "../components/icons";
 import { EmptyState } from "../components/empty-state";
 
 export const dynamic = "force-dynamic";
@@ -43,20 +43,20 @@ export default async function LeadsPage({
         </div>
       </div>
 
-      <div className="inline stagger animate-in delay-150" style={{ marginBottom: 20 }}>
+      <nav className="tabs animate-in delay-150" aria-label="Filter by status">
         {STATUSES.map((s) => (
           <Link
             key={s}
             href={`/leads?status=${s}`}
-            className={`badge ${(status ?? "all") === s ? " badge-accent" : " badge-outline"}`}
-            style={{ textDecoration: "none", cursor: "pointer" }}
+            className={`tab${(status ?? "all") === s ? " active" : ""}`}
+            aria-current={(status ?? "all") === s ? "page" : undefined}
           >
             {titleCase(s)}
           </Link>
         ))}
-      </div>
+      </nav>
 
-      <div className={`card hover-lift reveal delay-225`}>
+      <div className="card reveal delay-150">
         {leads.length === 0 ? (
           <EmptyState bare icon="leads" title="No leads in this view">Inbound leads land here from Zillow, forms, DMs and missed calls.</EmptyState>
         ) : (
@@ -70,13 +70,14 @@ export default async function LeadsPage({
                   <th>Source</th>
                   <th>Contact</th>
                   <th>Updated</th>
+                  <th><span className="sr-only">Open</span></th>
                 </tr>
               </thead>
-              <tbody className="stagger">
+              <tbody>
                 {leads.map((lead) => (
-                  <tr key={lead.id} className="reveal">
+                  <tr key={lead.id}>
                     <td>
-                      <Link href={`/leads/${lead.id}`} style={{ color: "var(--ink)" }}>
+                      <Link href={`/leads/${lead.id}`}>
                         {lead.contact_name || "Unnamed"}
                       </Link>
                       {lead.city ? <div className="tiny faint">{lead.city}</div> : null}
@@ -101,7 +102,7 @@ export default async function LeadsPage({
                     <td className="small mono">{lead.phone || lead.email || "—"}</td>
                     <td className="small muted">{relative(lead.updated_at)}</td>
                     <td className="right">
-                      <Link className="btn btn-icon btn-ghost" href={`/leads/${lead.id}`} aria-label="Open lead">
+                      <Link className="btn btn-icon btn-sm btn-ghost" href={`/leads/${lead.id}`} aria-label="Open lead">
                         <ChevronRight size={12} />
                       </Link>
                     </td>

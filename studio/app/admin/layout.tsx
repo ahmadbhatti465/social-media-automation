@@ -10,13 +10,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   return (
     <main className="main">
       <div className="content">
-        <nav className="row" aria-label="Platform admin" style={{ gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
+        <nav className="admin-bar" aria-label="Platform admin">
           <strong>Platform admin</strong>
           <Link className="btn btn-ghost btn-sm" href="/admin">Workspaces</Link>
           <Link className="btn btn-ghost btn-sm" href="/admin/errors">Errors</Link>
           <Link className="btn btn-ghost btn-sm" href="/admin/queues">Queues</Link>
           <Link className="btn btn-ghost btn-sm" href="/admin/log">Operator log</Link>
-          <span className="tiny faint" style={{ marginLeft: "auto" }}>{op.email} · {op.level}</span>
+          <span className="tiny faint">{op.email} · {op.level}</span>
           <Link className="btn btn-ghost btn-sm" href="/">Back to app</Link>
         </nav>
         {children}

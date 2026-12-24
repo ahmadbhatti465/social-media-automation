@@ -1,0 +1,129 @@
+/* Theme: "system" follows the OS; the toggle sets data-theme on <html>. */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+:root {
+  /* ── text ─────────────────────────────────────────────────────────── */
+  --ink: light-dark(#0d1226, #f6f7fd);
+  --text: light-dark(#1d2440, #e4e7f4);
+  --muted: light-dark(#3a4360, #bac1da);
+  --faint: light-dark(#454e6b, #a9b1cc);
+
+  /* ── backdrop ─────────────────────────────────────────────────────── */
+  --bg: light-dark(#e6e9f5, #070913);
+  --orb-1: light-dark(rgba(99, 102, 241, 0.32), rgba(79, 70, 229, 0.46));
+  --orb-2: light-dark(rgba(56, 152, 236, 0.36), rgba(14, 116, 184, 0.4));
+  --orb-3: light-dark(rgba(139, 92, 246, 0.2), rgba(124, 58, 237, 0.24));
+
+  /* ── glass material ───────────────────────────────────────────────────
+     Tiers, back to front. Higher tiers are denser so stacked glass stays
+     readable: panel < raised < overlay. Inset wells sit inside a panel.   */
+  --glass-panel: light-dark(rgba(255, 255, 255, 0.6), rgba(24, 28, 50, 0.56));
+  --glass-raised: light-dark(rgba(255, 255, 255, 0.7), rgba(32, 37, 64, 0.62));
+  --glass-overlay: light-dark(rgba(250, 251, 255, 0.86), rgba(20, 24, 44, 0.84));
+  --glass-sheen: light-dark(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.07));
+
+  --fill-1: light-dark(rgba(40, 50, 110, 0.045), rgba(255, 255, 255, 0.04));
+  --fill-2: light-dark(rgba(40, 50, 110, 0.08), rgba(255, 255, 255, 0.075));
+  --fill-3: light-dark(rgba(40, 50, 110, 0.12), rgba(255, 255, 255, 0.12));
+  --thumb: light-dark(rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.14));   /* selected tab, toggle */
+  --well: light-dark(rgba(255, 255, 255, 0.62), rgba(5, 8, 20, 0.36));
+  --well-focus: light-dark(rgba(255, 255, 255, 0.92), rgba(5, 8, 20, 0.56));
+
+  --rim: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.12));
+  --rim-strong: light-dark(#fff, rgba(255, 255, 255, 0.24));
+  --edge: light-dark(rgba(38, 48, 105, 0.1), rgba(255, 255, 255, 0.08));
+  --edge-strong: light-dark(rgba(38, 48, 105, 0.2), rgba(255, 255, 255, 0.17));
+  --field-edge: light-dark(rgba(38, 48, 105, 0.34), rgba(255, 255, 255, 0.24));
+
+  --blur-panel: blur(18px) saturate(150%);
+  --blur-overlay: blur(24px) saturate(160%);
+
+  /* ── brand ────────────────────────────────────────────────────────── */
+  --accent: light-dark(#4034c6, #b8bfff);        /* text, icons, lines */
+  --accent-solid: #5048e5;                       /* fills under --accent-ink */
+  --accent-2: #7c4dee;
+  --accent-ink: #fff;
+  --accent-soft: light-dark(rgba(79, 70, 229, 0.11), rgba(129, 140, 248, 0.17));
+  --accent-line: light-dark(rgba(79, 70, 229, 0.32), rgba(150, 160, 255, 0.36));
+  --accent-glow: light-dark(rgba(79, 70, 229, 0.3), rgba(99, 102, 241, 0.45));
+  --accent-gradient: linear-gradient(135deg, var(--accent-solid), var(--accent-2));
+
+  /* ── status ───────────────────────────────────────────────────────── */
+  --ok: light-dark(#12613a, #6fe3a1);
+  --ok-soft: light-dark(rgba(22, 163, 74, 0.14), rgba(74, 222, 128, 0.13));
+  --warn: light-dark(#87420a, #f8c765);
+  --warn-soft: light-dark(rgba(234, 150, 20, 0.17), rgba(251, 191, 36, 0.13));
+  --danger: light-dark(#a01717, #ffa5a5);
+  --danger-soft: light-dark(rgba(220, 38, 38, 0.1), rgba(248, 113, 113, 0.14));
+
+  /* ── depth: a contact shadow plus an ambient one, both tinted ─────── */
+  --shade-1: light-dark(rgba(33, 40, 95, 0.07), rgba(0, 0, 0, 0.3));
+  --shade-2: light-dark(rgba(33, 40, 95, 0.13), rgba(0, 0, 0, 0.45));
+  --shade-3: light-dark(rgba(33, 40, 95, 0.24), rgba(0, 0, 0, 0.62));
+  --lit-edge: inset 0 1px 0 var(--rim-strong);
+  --shadow-sm: 0 1px 2px var(--shade-1);
+  --shadow: 0 1px 2px var(--shade-1), 0 12px 32px -14px var(--shade-2);
+  --shadow-lift: 0 2px 4px var(--shade-1), 0 22px 44px -18px var(--shade-3);
+  --shadow-overlay: 0 4px 12px var(--shade-1), 0 36px 80px -24px var(--shade-3);
+
+  /* ── geometry ─────────────────────────────────────────────────────── */
+  --radius-xs: 8px;
+  --radius-sm: 11px;
+  --radius: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --radius-pill: 999px;
+  --pad: 22px;
+  --gap: 18px;
+  --control: 40px;
+  --control-sm: 34px;
+  --sidebar-w: 256px;
+
+  /* ── motion ───────────────────────────────────────────────────────── */
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --fast: 150ms;
+  --base: 280ms;
+
+  /* ── type ─────────────────────────────────────────────────────────── */
+  --font: var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-code: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* ── aliases still used by inline styles in pages ─────────────────── */
+  --surface: var(--glass-panel);
+  --surface-2: var(--fill-1);
+  --border: var(--edge);
+  --border-strong: var(--edge-strong);
+}
+
+/* Glass needs blur to stay legible. Without it, or when the reader asks for
+   less transparency, the same tokens become solid. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-panel: light-dark(#f8f9fe, #151930);
+    --glass-raised: light-dark(#fff, #1b2039);
+    --glass-overlay: light-dark(#fff, #171b32);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-panel: light-dark(#f8f9fe, #151930);
+    --glass-raised: light-dark(#fff, #1b2039);
+    --glass-overlay: light-dark(#fff, #171b32);
+    --blur-panel: none;
+    --blur-overlay: none;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --muted: var(--text);
+    --faint: var(--text);
+    --edge: var(--edge-strong);
+    --rim: light-dark(rgba(38, 48, 105, 0.5), rgba(255, 255, 255, 0.5));
+    --field-edge: light-dark(rgba(38, 48, 105, 0.7), rgba(255, 255, 255, 0.7));
+  }
+}
+@media (max-width: 620px) {
+  :root { --pad: 18px; --gap: 14px; }
+}

@@ -20,11 +20,11 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
         <div className="card-pad stack"><p className="tiny">A JSON file with members, agents, runs and steps, approvals, policies, usage and the audit log. Secrets (password hashes, API key hashes, tokens, signing secrets) are never included.</p>
           <a className="btn" href="/api/export" download>Download export</a></div></section>
       {can(user.role, "manage_billing") ? (
-        <section className="card" style={{ marginTop: 16 }}><div className="card-head"><h3>Delete workspace</h3></div>
+        <section className="card section-top"><div className="card-head"><h3>Delete workspace</h3></div>
           <form action={deleteWorkspaceAction} className="card-pad stack">
             <p className="tiny">This permanently deletes the workspace, its members&apos; logins, agents, runs, keys and history. It cannot be undone. Download an export first. Cancel any paid subscription before deleting.</p>
             <input className="input" name="confirm" placeholder={`Type “${client.name}” to confirm`} autoComplete="off" required />
-            <button className="btn btn-ghost" type="submit">Delete this workspace permanently</button>
+            <button className="btn btn-danger" type="submit">Delete this workspace permanently</button>
           </form></section>
       ) : null}
     </>

@@ -44,7 +44,7 @@ export default async function EvalsPage({ params, searchParams }: { params: Prom
       <LiveRefresh active={running} />
       <div className="page-head animate-in delay-75">
         <div><h1>Evaluations</h1><p><Link href={`/agents/${id}`}>{agent.name}</Link> v{agent.version}. Check that a prompt change made things better before you rely on it.</p></div>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="actions">
           {start && running ? <form action={cancelEvalAction}>{hidden}<input type="hidden" name="eval_id" value={last.id} /><button className="btn btn-ghost" type="submit">Cancel evaluation</button></form> : null}
           {start ? <form action={startEvalAction}>{hidden}<button className="btn btn-primary" type="submit" disabled={running || !cases.length || agent.status !== "active"}>{running ? "Running…" : `Evaluate v${agent.version}`}</button></form> : null}
         </div>
@@ -68,8 +68,8 @@ export default async function EvalsPage({ params, searchParams }: { params: Prom
           {runs.length > 1 ? (
             <>
               <div className="card-head"><h3>History</h3></div>
-              <div className="card-pad table-wrap">
-                <table className="table"><thead><tr><th>Version</th><th>Passed</th><th>When</th></tr></thead>
+              <div className="table-wrap">
+                <table className="table compact"><thead><tr><th>Version</th><th>Passed</th><th>When</th></tr></thead>
                   <tbody>{runs.map((r) => <tr key={r.id}><td>v{r.agent_version}</td><td>{r.passed} of {r.total}{r.errored ? ` (${r.errored} not graded)` : ""}</td><td>{fmtDateTime(r.created_at)}</td></tr>)}</tbody></table>
               </div>
             </>
@@ -110,7 +110,7 @@ export default async function EvalsPage({ params, searchParams }: { params: Prom
                 <label className="tiny">Max steps<input className="input" type="number" name="max_steps" min={1} max={200} /></label>
               </div>
               <label className="tiny">Rubric, graded by a model (optional)<textarea className="input" name="rubric" rows={2} maxLength={1000} placeholder="The answer is polite and offers one next step." /></label>
-              <button className="btn" type="submit" disabled={cases.length >= MAX_CASES}>Add case</button>
+              <button className="btn btn-primary" type="submit" disabled={cases.length >= MAX_CASES}>Add case</button>
             </form>
           ) : null}
         </section>

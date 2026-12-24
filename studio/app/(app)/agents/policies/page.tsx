@@ -35,9 +35,9 @@ export default async function PoliciesPage({ searchParams }: { searchParams: Pro
       {sp.error ? <div className="notice notice-danger" role="alert">{sp.error}</div> : null}
       {sp.saved ? <div className="notice">Policy saved (v{stored?.version ?? 1}).</div> : null}
 
-      <nav className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-        <Link className={`btn ${agentId ? "btn-ghost" : ""}`} href="/agents/policies">Workspace default</Link>
-        {agents.map((a) => <Link key={a.id} className={`btn ${agentId === a.id ? "" : "btn-ghost"}`} href={`/agents/policies?agent=${a.id}`}>{a.name}</Link>)}
+      <nav className="tabs" aria-label="Policy scope">
+        <Link className={`tab${agentId ? "" : " active"}`} href="/agents/policies">Workspace default</Link>
+        {agents.map((a) => <Link key={a.id} className={`tab${agentId === a.id ? " active" : ""}`} href={`/agents/policies?agent=${a.id}`}>{a.name}</Link>)}
       </nav>
 
       <form action={savePolicyAction} className="card card-pad stack">
@@ -48,7 +48,7 @@ export default async function PoliciesPage({ searchParams }: { searchParams: Pro
           <span className="row" style={{ gap: 12 }}>{["LOW", "MEDIUM", "HIGH"].map((t) => <label key={t} className="tiny"><input type="checkbox" name="tiers" value={t} defaultChecked={r?.require_approval_tiers.includes(t as "LOW")} /> {t}</label>)}</span>
         </fieldset>
 
-        <label className="tiny stack">Per-tool rules (JSON). Effects: <code>allow</code>, <code>require_approval</code>, <code>deny</code>; optional <code>max_per_run</code>, <code>max_per_day</code>.
+        <label className="tiny stack"><span>Per-tool rules (JSON). Effects: <code>allow</code>, <code>require_approval</code>, <code>deny</code>; optional <code>max_per_run</code>, <code>max_per_day</code>.</span>
           <textarea className="input" name="tools" rows={5} defaultValue={JSON.stringify(r?.tools ?? {}, null, 2)} spellCheck={false} />
         </label>
 
@@ -93,7 +93,7 @@ export default async function PoliciesPage({ searchParams }: { searchParams: Pro
         </fieldset>
 
         <label className="tiny"><input type="checkbox" name="enabled" value="on" defaultChecked={stored?.enabled ?? true} /> Policy enabled</label>
-        <button className="btn" type="submit">Save policy</button>
+        <button className="btn btn-primary" type="submit">Save policy</button>
       </form>
     </>
   );

@@ -50,19 +50,19 @@ export default async function LoginPage({
         </div>
 
         {error ? (
-          <div className="notice notice-danger login-notice" role="alert">
+          <div className="notice notice-danger notice-top login-notice" role="alert">
             <Icon name="alert-circle" size={16} />
             <span>{error}</span>
           </div>
         ) : null}
         {sp.created ? (
-          <div className="notice notice-ok login-notice" role="status">
+          <div className="notice notice-ok notice-top login-notice" role="status">
             <Icon name="check-circle" size={16} />
             <span>Account created. Sign in with your new password.</span>
           </div>
         ) : null}
         {sp.sent ? (
-          <div className="notice notice-ok login-notice" role="status">
+          <div className="notice notice-ok notice-top login-notice" role="status">
             <Icon name="check-circle" size={16} />
             <span>
               {mode === "link"
@@ -91,7 +91,7 @@ export default async function LoginPage({
               />
             </div>
 
-            <button className="btn btn-primary btn-ripple btn-block btn-lg" type="submit">
+            <button className="btn btn-primary btn-block btn-lg" type="submit">
               Email me a sign-in link
               <Icon name="mail" size={16} />
             </button>
@@ -137,7 +137,7 @@ export default async function LoginPage({
               />
             </div>
 
-            <button className="btn btn-primary btn-ripple btn-block btn-lg" type="submit">
+            <button className="btn btn-primary btn-block btn-lg" type="submit">
               Sign in
               <Icon name="arrow-right" size={16} />
             </button>

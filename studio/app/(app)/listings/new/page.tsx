@@ -6,14 +6,13 @@ import { resolveClient } from "@/lib/queries";
 
 import { PhotoUploader } from "../../components/photo-uploader";
 import {
-  Play,
+  Icon,
   Video,
   Image,
   Mail,
   MapPin,
   ShieldCheck,
   FileText,
-  ChevronRight,
 } from "../../components/icons";
 
 export const dynamic = "force-dynamic";
@@ -35,8 +34,8 @@ export default async function NewListingPage() {
     <>
       <div className="page-head animate-in delay-75">
         <div>
-          <Link className="btn btn-ghost btn-sm" href="/listings">
-            <ChevronRight size={12} style={{ transform: "rotate(180deg)", verticalAlign: -1 }} />
+          <Link className="back-link" href="/listings">
+            <Icon name="arrow-left" size={14} />
             Listings
           </Link>
           <h1>New listing</h1>
@@ -46,15 +45,15 @@ export default async function NewListingPage() {
         </div>
       </div>
 
-      <div className="grid grid-2 reveal delay-150" style={{ alignItems: "start" }}>
-        <div className="card hover-lift">
+      <div className="grid grid-main reveal delay-150">
+        <div className="card">
           <div className="card-pad">
             <form action={createListingAction}>
               <input type="hidden" name="client_id" value={client.id} />
 
               <div className="field">
                 <label className="label" htmlFor="address">
-                  Street address <span style={{ color: "var(--danger)" }}>*</span>
+                  Street address <span className="danger-text" aria-hidden="true">*</span>
                 </label>
                 <input
                   id="address"
@@ -65,7 +64,7 @@ export default async function NewListingPage() {
                 />
               </div>
 
-              <div className="row">
+              <div className="form-row">
                 <div className="field">
                   <label className="label" htmlFor="city">
                     City
@@ -91,20 +90,19 @@ export default async function NewListingPage() {
                 </div>
               </div>
 
-              <div className="row">
+              <div className="form-row">
                 <div className="field">
                   <label className="label" htmlFor="price">
                     Price
                   </label>
-                  <div style={{ position: "relative" }}>
-                    <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--faint)" }}>US$</span>
+                  <div className="input-wrap">
+                    <span className="affix wide">US$</span>
                     <input
                       id="price"
                       name="price"
                       type="number"
                       className="input"
                       placeholder="629000"
-                      style={{ paddingLeft: 30 }}
                     />
                   </div>
                 </div>
@@ -116,7 +114,7 @@ export default async function NewListingPage() {
                 </div>
               </div>
 
-              <div className="row-3">
+              <div className="form-row">
                 <div className="field">
                   <label className="label" htmlFor="beds">
                     Beds
@@ -161,8 +159,8 @@ export default async function NewListingPage() {
               </div>
 
               <div style={{ marginTop: 4 }}>
-                <button className="btn btn-primary btn-ripple btn-block btn-lg" type="submit">
-                  <Play size={16} style={{ verticalAlign: -1, marginRight: 8 }} />
+                <button className="btn btn-primary btn-block btn-lg" type="submit">
+                  <Icon name="sparkles" size={16} />
                   Create &amp; generate kit
                 </button>
               </div>
@@ -173,41 +171,32 @@ export default async function NewListingPage() {
           </div>
         </div>
 
-        <div className="card hover-lift">
-          <div className="card-pad">
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
-              <Play size={18} style={{ color: "var(--accent-ink)", background: "var(--accent)", padding: 6, borderRadius: 8 }} />
-              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, letterSpacing: "-0.01em" }}>What gets generated</h2>
-              <span className="badge badge-accent">one pass</span>
+        <div className="col">
+          <section className="card">
+            <div className="card-head">
+              <h2>What gets generated</h2>
+              <span className="badge badge-accent">One pass</span>
             </div>
-            <div className="stack" style={{ gap: 10 }}>
+            <div className="card-pad list">
               {OUTPUTS.map((output) => (
-                <div key={output.label} className="spread" style={{ padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--ok)" }}>
-                    <ShieldCheck size={14} />
+                <div key={output.label} className="list-row" style={{ justifyContent: "flex-start" }}>
+                  <span className="icon-tile">{output.icon}</span>
+                  <div className="list-main">
+                    <b>{output.label}</b>
+                    <span className="tiny faint">{output.note}</span>
                   </div>
-                  <div style={{ minWidth: 0 }}>
-                    <b style={{ color: "var(--ink)", fontWeight: 650 }}>{output.label}</b>
-                    <span style={{ display: "block", color: "var(--faint)", fontSize: 11.5 }}>
-                      {output.note}
-                    </span>
-                  </div>
-                  <span className="tiny faint">auto</span>
                 </div>
               ))}
             </div>
-          </div>
-        </div>
+          </section>
 
-        <div className="card card-pad hover-lift" style={{ gridColumn: "1 / -1" }}>
-          <div className="spread" style={{ marginBottom: 8 }}>
-            <b className="small">Need a hand?</b>
-            <Mail size={16} style={{ verticalAlign: -1 }} />
-          </div>
-          <p className="tiny faint" style={{ margin: 0, lineHeight: 1.6 }}>
-            You can add photos now or return later. Regenerating the kit never
-            changes the property facts you enter here.
-          </p>
+          <section className="card card-pad">
+            <h3>Need a hand?</h3>
+            <p className="small muted" style={{ marginTop: 6 }}>
+              You can add photos now or return later. Regenerating the kit never
+              changes the property facts you enter here.
+            </p>
+          </section>
         </div>
       </div>
     </>

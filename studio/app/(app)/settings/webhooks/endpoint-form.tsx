@@ -15,8 +15,8 @@ export function EndpointForm() {
       <div className="row" style={{ flexWrap: "wrap", gap: 12 }}>
         {EVENTS.map((e) => <label key={e} className="tiny"><input type="checkbox" name="events" value={e} defaultChecked /> {e}</label>)}
       </div>
-      <button className="btn" type="submit" disabled={pending}>{pending ? "Adding…" : "Add endpoint"}</button>
-      {state.error ? <p className="tiny" role="alert">{state.error}</p> : null}
+      <button className="btn btn-primary" type="submit" disabled={pending}>{pending ? "Adding…" : "Add endpoint"}</button>
+      {state.error ? <p className="tiny danger-text" role="alert">{state.error}</p> : null}
       {state.secret ? <div className="card-pad"><p className="tiny">Signing secret — copy it now, it won&apos;t be shown again:</p><code style={{ wordBreak: "break-all" }}>{state.secret}</code></div> : null}
     </form>
   );

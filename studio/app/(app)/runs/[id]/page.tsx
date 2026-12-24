@@ -40,7 +40,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           <h1>{(run.input.instruction ?? "Run").slice(0, 80)}</h1>
           <p><Link href={`/agents/${run.agent_id}`}>{run.agent_snapshot.name}</Link> v{run.agent_snapshot.version} · {run.agent_snapshot.autonomy} · {run.steps_count} steps · ${run.cost_usd.toFixed(3)} · started {fmtTime(run.created_at)}</p>
         </div>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="actions">
           {run.mode === "dry_run" ? <span className="badge badge-accent">dry run</span> : null}
           {run.tainted ? <span className="badge badge-warn" title="Read content that looked like a prompt injection; risky actions need approval">injection flagged</span> : null}
           <span className="badge">{run.status.replace("_", " ").toLowerCase()}</span>
@@ -49,7 +49,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       </div>
 
       {approvals.length ? (
-        <section className="card" style={{ marginBottom: 16 }}>
+        <section className="card section">
           <div className="card-head"><h3>Waiting for your approval</h3></div>
           <ul className="stack card-pad">
             {approvals.map((a) => (
@@ -59,7 +59,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                   <form action={decideApprovalAction} className="row" style={{ gap: 8 }}>
                     <input type="hidden" name="id" value={a.id} />
                     <input className="input" name="note" placeholder="Note (optional)" />
-                    <button className="btn" name="decision" value="approved" type="submit">Approve</button>
+                    <button className="btn btn-primary" name="decision" value="approved" type="submit">Approve</button>
                     <button className="btn btn-ghost" name="decision" value="rejected" type="submit">Reject</button>
                   </form>
                 ) : <p className="tiny faint">An approver must decide.</p>}
@@ -69,7 +69,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </section>
       ) : null}
 
-      {run.result ? <section className="card" style={{ marginBottom: 16 }}><div className="card-head"><h3>Result</h3></div><p className="card-pad" style={{ whiteSpace: "pre-wrap" }}>{run.result}</p></section> : null}
+      {run.result ? <section className="card section"><div className="card-head"><h3>Result</h3></div><p className="card-pad prewrap">{run.result}</p></section> : null}
       {run.error ? <div className="notice notice-danger" role="alert">{run.error}</div> : null}
 
       <section className="card">

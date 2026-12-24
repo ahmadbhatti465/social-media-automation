@@ -47,51 +47,6 @@ export default function UIShell({ children }: { children: React.ReactNode }) {
     setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 240);
   }, []);
 
-  // scroll reveal observer
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            (entry.target as HTMLElement).classList.add("revealed");
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.08, rootMargin: "0px 0px -60px 0px" },
-    );
-    document.querySelectorAll(".reveal").forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, [pathname]);
-
-  // animated counters for [data-target]
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          const el = entry.target as HTMLElement & { dataset: DOMStringMap };
-          const target = Number(el.dataset.target ?? "0");
-          if (!Number.isFinite(target) || el.dataset.done === "1") return;
-          const duration = 800;
-          const startTime = performance.now();
-          const step = (now: number) => {
-            const p = Math.min(1, (now - startTime) / duration);
-            const eased = 1 - Math.pow(1 - p, 3);
-            el.textContent = Math.round(target * eased).toLocaleString();
-            if (p < 1) requestAnimationFrame(step);
-            else el.dataset.done = "1";
-          };
-          requestAnimationFrame(step);
-          observer.unobserve(entry.target);
-        });
-      },
-      { threshold: 0.25, rootMargin: "0px 0px -60px 0px" },
-    );
-    document.querySelectorAll("[data-target]").forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, [pathname]);
-
   return (
     <>
       {children}

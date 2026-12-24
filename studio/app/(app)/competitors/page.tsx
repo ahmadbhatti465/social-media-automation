@@ -32,7 +32,7 @@ export default async function CompetitorsPage() {
         <div className="actions">
           <form action={runCompetitorsAction}>
             <input type="hidden" name="client_id" value={client.id} />
-            <button className="btn btn-primary btn-ripple" type="submit">Run analysis now</button>
+            <button className="btn btn-primary" type="submit">Run analysis now</button>
           </form>
         </div>
       </div>
@@ -53,14 +53,14 @@ export default async function CompetitorsPage() {
             {competitors.length === 0 ? (
               <p className="tiny faint">No competitors yet. Add 5–10 local agents you compete with.</p>
             ) : (
-              <table className="table">
+              <div className="table-wrap"><table className="table">
                 <thead><tr><th>Account</th><th>Followers</th><th>Last sync</th><th /></tr></thead>
                 <tbody>
                   {competitors.map((c) => (
                     <tr key={c.id}>
                       <td>
                         {titleCase(c.platform)} · @{c.handle}
-                        {c.last_error ? <div className="tiny" style={{ color: "var(--danger, #c0392b)" }}>{c.last_error}</div> : null}
+                        {c.last_error ? <div className="tiny danger-text">{c.last_error}</div> : null}
                       </td>
                       <td>{num(c.followers)}</td>
                       <td>{c.last_synced_at ? fmtTime(new Date(c.last_synced_at)) : "never"}</td>
@@ -74,7 +74,7 @@ export default async function CompetitorsPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
           </div>
         </section>
@@ -105,7 +105,7 @@ export default async function CompetitorsPage() {
         </section>
       </div>
 
-      <section className="card" style={{ marginTop: 22 }}>
+      <section className="card section-top">
         <div className="card-head">
           <h3>Top competitor content {report ? `· ${report.report_date}` : ""}</h3>
         </div>
@@ -113,7 +113,7 @@ export default async function CompetitorsPage() {
           {!report || report.ranking.length === 0 ? (
             <p className="tiny faint">Nothing ranked yet.</p>
           ) : (
-            <table className="table">
+            <div className="table-wrap"><table className="table">
               <thead>
                 <tr><th>#</th><th>Account</th><th>Format</th><th>Post</th><th>vs. normal</th><th>Niche fit</th><th>Score</th></tr>
               </thead>
@@ -134,7 +134,7 @@ export default async function CompetitorsPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
           <p className="tiny faint" style={{ marginTop: 12 }}>
             Drafts are written fresh and never reuse a competitor&apos;s wording. They still pass

@@ -2,6 +2,8 @@ import Link from "next/link";
 
 import { requireUser } from "@/lib/auth";
 import { fmtTime } from "@/lib/format";
+import { Icon } from "../components/icons";
+import { StatCard } from "../components/stat-card";
 import { pendingApprovalCount, resolveClient } from "@/lib/queries";
 import { can } from "@/lib/rbac";
 import { decideApprovalAction } from "@/lib/runtime/actions";
@@ -31,10 +33,10 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       {sp.error ? <div className="notice notice-danger" role="alert">{sp.error}</div> : null}
       {sp.done ? <div className="notice">Decision recorded ({sp.done}).</div> : null}
 
-      <div className="grid grid-3" style={{ marginBottom: 16 }}>
-        <Link className="card card-pad" href="/inbox"><strong>{items.length}</strong><br /><span className="tiny faint">Agent actions</span></Link>
-        <Link className="card card-pad" href="/approvals"><strong>{content}</strong><br /><span className="tiny faint">Content approvals</span></Link>
-        <Link className="card card-pad" href="/command-center"><strong>{goalPosts + replies}</strong><br /><span className="tiny faint">Campaign posts &amp; replies</span></Link>
+      <div className="grid grid-3 stagger section">
+        <StatCard href="/inbox" label="Agent actions" value={items.length} icon={<Icon name="sparkles" />} />
+        <StatCard href="/approvals" label="Content approvals" value={content} icon={<Icon name="approvals" />} />
+        <StatCard href="/command-center" label="Campaign posts & replies" value={goalPosts + replies} icon={<Icon name="zap" />} />
       </div>
 
       <section className="card">
@@ -44,14 +46,14 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             <li key={a.id} className="stack">
               <div><strong>{a.agent_name}</strong> wants to run <code>{a.tool}</code> <span className={`badge ${a.risk_tier === "HIGH" ? "badge-danger" : "badge-warn"}`}>{a.risk_tier}</span>
                 <span className="tiny faint"> · {fmtTime(a.requested_at)}{a.expires_at ? ` · expires ${fmtTime(a.expires_at)}` : ""} · <Link href={`/runs/${a.run_id}`}>view run</Link></span></div>
-              {a.reasons?.length ? <p className="tiny">Why: {a.reasons.join("; ")}.{a.escalated_at ? <span className="badge badge-danger"> escalated</span> : null} Needs: <strong>{a.required_role}</strong>.</p> : null}
-              <pre className="tiny" style={{ whiteSpace: "pre-wrap", margin: 0 }}>{JSON.stringify(a.payload?.input ?? {}, null, 2)}</pre>
+              {a.reasons?.length ? <p className="tiny">Why: {a.reasons.join("; ")}. {a.escalated_at ? <span className="badge badge-danger">escalated</span> : null} Needs: <strong>{a.required_role}</strong>.</p> : null}
+              <pre className="tiny prewrap">{JSON.stringify(a.payload?.input ?? {}, null, 2)}</pre>
               {canDecide && !canApprove(a) ? <p className="tiny faint">You can reject this, but approving needs a {a.required_role} (or a different person than the requester).</p> : null}
               {canDecide ? (
                 <form action={decideApprovalAction} className="row" style={{ gap: 8 }}>
                   <input type="hidden" name="id" value={a.id} />
                   <input className="input" name="note" placeholder="Note (optional)" />
-                  <button className="btn" name="decision" value="approved" type="submit">Approve</button>
+                  <button className="btn btn-primary" name="decision" value="approved" type="submit">Approve</button>
                   <button className="btn btn-ghost" name="decision" value="rejected" type="submit">Reject</button>
                 </form>
               ) : <p className="tiny faint">Your role can't decide approvals.</p>}

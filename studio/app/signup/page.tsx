@@ -57,7 +57,7 @@ export default async function SignupPage({
         </div>
 
         {error ? (
-          <div className="notice notice-danger login-notice" role="alert">
+          <div className="notice notice-danger notice-top login-notice" role="alert">
             <Icon name="alert-circle" size={16} />
             <span>{error}</span>
           </div>
@@ -99,7 +99,7 @@ export default async function SignupPage({
             />
           </div>
 
-          <div className="row">
+          <div className="form-row">
             <div className="field">
               <label className="label" htmlFor="company">
                 Brokerage / team <span className="label-optional">optional</span>
@@ -163,7 +163,7 @@ export default async function SignupPage({
             />
           </div>
 
-          <button className="btn btn-primary btn-ripple btn-block btn-lg" type="submit">
+          <button className="btn btn-primary btn-block btn-lg" type="submit">
             Create account
             <Icon name="arrow-right" size={16} />
           </button>

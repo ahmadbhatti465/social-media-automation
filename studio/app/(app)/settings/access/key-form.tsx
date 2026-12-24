@@ -18,10 +18,10 @@ export function KeyForm() {
           </label>
         ))}
       </div>
-      <button className="btn" type="submit" disabled={pending}>
+      <button className="btn btn-primary" type="submit" disabled={pending}>
         {pending ? "Creating…" : "Create key"}
       </button>
-      {state.error ? <p className="tiny" role="alert">{state.error}</p> : null}
+      {state.error ? <p className="tiny danger-text" role="alert">{state.error}</p> : null}
       {state.key ? (
         <div className="card-pad">
           <p className="tiny">Copy this key now — it will not be shown again.</p>

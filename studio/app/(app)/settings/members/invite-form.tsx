@@ -12,8 +12,8 @@ export function InviteForm({ roles }: { roles: string[] }) {
       <select className="input" name="role" defaultValue={roles[roles.length - 1]}>
         {roles.map((r) => <option key={r} value={r}>{r}</option>)}
       </select>
-      <button className="btn" type="submit" disabled={pending}>{pending ? "Sending…" : "Send invite"}</button>
-      {state.error ? <p className="tiny" role="alert">{state.error}</p> : null}
+      <button className="btn btn-primary" type="submit" disabled={pending}>{pending ? "Sending…" : "Send invite"}</button>
+      {state.error ? <p className="tiny danger-text" role="alert">{state.error}</p> : null}
       {state.link ? <p className="tiny">Invite link (also emailed): <code style={{ wordBreak: "break-all" }}>{state.link}</code></p> : null}
     </form>
   );

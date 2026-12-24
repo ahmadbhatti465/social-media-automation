@@ -25,7 +25,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
           <h1>Agents</h1>
           <p>Managed agents run tasks across your tools. Risky actions wait for a human; every step is logged.</p>
         </div>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="actions">
           <Link className="btn btn-ghost" href="/inbox">Approval inbox</Link>
           {canManage ? <Link className="btn btn-ghost" href="/agents/tools">Tools &amp; connections</Link> : null}
           {can(user.role, "manage_policy") ? <Link className="btn btn-ghost" href="/agents/policies">Guardrails</Link> : null}
@@ -34,9 +34,9 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
       {sp.error ? <div className="notice notice-danger" role="alert">{sp.error}</div> : null}
       {halt.halted ? <div className="notice notice-danger" role="alert"><strong>All agents are halted.</strong> {halt.reason}</div> : null}
 
-      <section className="card" style={{ marginBottom: 16 }}>
+      <section className="card section">
         <div className="card-head"><h3>Capacity</h3></div>
-        <div className="card-pad grid grid-3">
+        <div className="card-pad grid grid-3 keep-2">
           <Meter label="Running now" used={cap.usage.executing} limit={cap.limits.concurrent_runs} />
           <Meter label="Runs this period" used={cap.usage.runsThisPeriod} limit={cap.limits.runs_per_month} />
           <Meter label="Tokens this period" used={cap.usage.tokensThisPeriod} limit={cap.limits.tokens_per_month} />
@@ -45,10 +45,10 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
           <p className="tiny faint">Open runs: {cap.usage.open}. Runs over your concurrency limit wait their turn; they are not dropped.</p>
         </div>
         {canManage ? (
-          <form action={killSwitchAction} className="card-pad row" style={{ gap: 8 }}>
+          <form action={killSwitchAction} className="card-foot row">
             <input type="hidden" name="on" value={halt.halted ? "0" : "1"} />
             {halt.halted ? null : <input className="input" name="reason" placeholder="Reason (optional)" />}
-            <button className={`btn ${halt.halted ? "" : "btn-ghost"}`} type="submit">{halt.halted ? "Resume all agents" : "Emergency stop: halt all agents"}</button>
+            <button className={`btn ${halt.halted ? "btn-primary" : "btn-danger"}`} type="submit">{halt.halted ? "Resume all agents" : "Emergency stop: halt all agents"}</button>
           </form>
         ) : null}
       </section>
@@ -80,7 +80,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
                 <option value="assisted">Assisted — medium-risk actions run automatically</option>
                 <option value="auto">Auto — high-risk actions run only if workspace autopilot is on</option>
               </select>
-              <button className="btn" type="submit">Create agent</button>
+              <button className="btn btn-primary" type="submit">Create agent</button>
               <p className="tiny faint">Tools and the prompt come from the template; you can change them on the next screen.</p>
             </form>
           ) : <p className="card-pad tiny faint">Only admins can create agents.</p>}
@@ -98,8 +98,8 @@ function Meter({ label, used, limit }: { label: string; used: number; limit: num
   const pct = unlimited ? 0 : Math.min(100, Math.round((used / limit) * 100));
   return (
     <div>
-      <div className="row" style={{ justifyContent: "space-between" }}><span className="tiny">{label}</span><span className="tiny faint">{used.toLocaleString()} / {unlimited ? "∞" : limit.toLocaleString()}</span></div>
-      <progress value={pct} max={100} style={{ width: "100%" }} />
+      <div className="spread"><span className="small">{label}</span><span className="tiny faint">{used.toLocaleString()} / {unlimited ? "∞" : limit.toLocaleString()}</span></div>
+      <progress value={pct} max={100} aria-label={label} />
     </div>
   );
 }

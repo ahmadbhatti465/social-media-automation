@@ -1,0 +1,55 @@
+/* ── media ────────────────────────────────────────────────────────────── */
+.media { overflow: hidden; border-radius: var(--radius-sm); border: 1px solid var(--edge); background: var(--fill-1); }
+.media img, .media video, .cover img, .cover video { width: 100%; height: 100%; object-fit: cover; }
+.media-square { aspect-ratio: 1; }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+.cover { position: relative; height: 200px; overflow: hidden; border-bottom: 1px solid var(--edge); }
+.cover-lg { height: 320px; border-bottom: 0; }
+.cover-tags { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+.cover-tag { position: absolute; left: 12px; bottom: 12px; }
+/* Labels over photos need their own dense backing. */
+.cover .badge { background: var(--glass-overlay); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.media-placeholder {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; padding: 46px 24px 40px;
+  color: var(--muted); font-weight: 650; text-align: center; line-height: 1.4;
+  background: radial-gradient(90% 120% at 15% 0%, var(--accent-soft), transparent 70%), radial-gradient(80% 110% at 100% 100%, var(--orb-2), transparent 72%), var(--fill-1);
+}
+.media-placeholder svg { opacity: 0.6; }
+.media-placeholder span { max-width: 30ch; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* ── approval and listing cards ───────────────────────────────────────── */
+.media-card { display: flex; flex-direction: column; }
+.media-card .body { display: flex; flex-direction: column; flex: 1; gap: 12px; padding: 18px; }
+.media-card .foot { display: flex; align-items: flex-end; gap: 12px; margin-top: auto; padding-top: 4px; }
+.media-card .foot .btn { flex: 0 0 auto; margin-left: auto; }
+.hook { margin: 4px 0 6px; color: var(--ink); font-size: 16px; font-weight: 700; line-height: 1.35; }
+.price { color: var(--ink); font-size: 18px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+
+/* keyboard shortcut dock: floats over the grid while it scrolls */
+.hotkeys {
+  position: sticky; bottom: 18px; z-index: 20; display: flex; align-items: center; justify-content: center; gap: 6px 18px; flex-wrap: wrap;
+  width: fit-content; margin: 26px auto 0; padding: 10px 18px; border-radius: var(--radius-pill); color: var(--muted); font-size: 13px; font-weight: 550;
+}
+.hotkeys > span { display: inline-flex; align-items: center; gap: 5px; }
+.hotkeys-label { color: var(--ink); font-weight: 700; }
+@media (hover: none), (max-width: 760px) { .hotkeys { display: none; } }
+
+/* ── calendar ─────────────────────────────────────────────────────────── */
+.cal-scroll { overflow-x: auto; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 760px; }
+.cal-dow { padding: 12px 10px; border-bottom: 1px solid var(--edge); background: var(--fill-1); color: var(--muted); font-size: 12.5px; font-weight: 650; text-align: center; }
+.cal-day { min-height: 122px; padding: 8px; border-right: 1px solid var(--edge); border-bottom: 1px solid var(--edge); transition: background var(--fast); }
+.cal-day:nth-child(7n) { border-right: 0; }
+.cal-day:nth-last-child(-n + 7) { border-bottom: 0; }
+.cal-day:not(.out):hover { background: var(--fill-1); }
+.cal-day.out { background: var(--fill-1); }
+.cal-day.today { background: var(--accent-soft); }
+.cal-num { display: inline-grid; place-items: center; min-width: 26px; height: 26px; margin-bottom: 6px; padding: 0 6px; border-radius: 9px; color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.today .cal-num { background: var(--accent-solid); color: var(--accent-ink); font-weight: 700; }
+.cal-entry { margin-bottom: 4px; padding: 3px 8px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-entry.appt { background: var(--warn-soft); color: var(--warn); }
+
+/* ── live agent stream ────────────────────────────────────────────────── */
+.stream { max-height: 360px; overflow: auto; }
+.live-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--faint); }
+.live-dot.on { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }

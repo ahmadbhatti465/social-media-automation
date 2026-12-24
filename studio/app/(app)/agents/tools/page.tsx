@@ -23,7 +23,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
       </div>
       {sp.error ? <div className="notice notice-danger" role="alert">{sp.error}</div> : null}
       {sp.saved ? <div className="notice">Saved.</div> : null}
-      <p className="tiny faint">Built-in tools: {BUILTIN_TOOL_NAMES.map((n) => <code key={n}>{n} </code>)}</p>
+      <p className="tiny faint row section">Built-in tools: {BUILTIN_TOOL_NAMES.map((n) => <code key={n}>{n}</code>)}</p>
 
       <div className="grid grid-2" style={{ alignItems: "start" }}>
         <section className="card">

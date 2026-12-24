@@ -34,7 +34,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
     <>
       <div className="page-head animate-in delay-75">
         <div><h1>{agent.name}</h1><p>{agent.description || `${agent.template} · version ${agent.version}`}</p></div>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="actions">
           <Link className="btn btn-ghost" href={`/agents/${id}/evals`}>Evaluations</Link>
           <Link className="btn btn-ghost" href={`/agents/${id}/versions`}>Versions</Link>
           {canManage ? <form action={toggleAgentAction}><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value={agent.status === "active" ? "paused" : "active"} /><button className="btn btn-ghost" type="submit">{agent.status === "active" ? "Pause agent" : "Resume agent"}</button></form> : null}
@@ -51,7 +51,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
               <input type="hidden" name="agent_id" value={id} />
               <textarea className="input" name="instruction" rows={4} required minLength={3} maxLength={10000} placeholder="What should this agent do?" />
               <label className="tiny"><input type="checkbox" name="dry_run" /> Dry run — read for real, but simulate anything that changes something (no approvals, not billed as a task)</label>
-              <button className="btn" type="submit" disabled={agent.status !== "active"}>Start run</button>
+              <button className="btn btn-primary" type="submit" disabled={agent.status !== "active"}>Start run</button>
               {agent.status !== "active" ? <p className="tiny faint">Agent is paused.</p> : null}
             </form>
           ) : <p className="card-pad tiny faint">Your role can't start runs.</p>}
@@ -75,7 +75,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
               <input className="input" name="name" defaultValue={agent.name} required />
               <input className="input" name="description" defaultValue={agent.description} placeholder="Description" />
               <textarea className="input" name="system_prompt" rows={6} defaultValue={agent.system_prompt} placeholder="Instructions for the agent" />
-              <fieldset className="stack"><legend className="tiny">Allowed tools <span className="faint">(second box = counts as a billable outcome when it succeeds)</span></legend>
+              <fieldset className="stack tool-list"><legend className="tiny">Allowed tools <span className="faint">(second box = counts as a billable outcome when it succeeds)</span></legend>
                 {allTools.map((t) => (
                   <label key={t} className="tiny row" style={{ gap: 8 }}>
                     <input type="checkbox" name="tools" value={t} defaultChecked={agent.tool_allowlist.includes(t)} />
@@ -91,7 +91,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
                 <label className="tiny">Max steps <input className="input" type="number" name="max_steps" min={1} max={200} defaultValue={agent.max_steps} /></label>
                 <label className="tiny">Max cost (USD) <input className="input" type="number" name="max_cost_usd" min={0.1} max={100} step={0.1} defaultValue={agent.max_cost_usd} /></label>
               </div>
-              <button className="btn" type="submit">Save (creates v{agent.version + 1})</button>
+              <button className="btn btn-primary" type="submit">Save (creates v{agent.version + 1})</button>
               <p className="tiny faint">Runs already started keep the version they began with.</p>
             </form>
           ) : (
@@ -99,7 +99,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
               <p>Autonomy: <strong>{agent.autonomy}</strong> · tools: {agent.tool_allowlist.join(", ") || "none"}</p>
             </div>
           )}
-          {canManage ? <form action={deleteAgentAction} className="card-pad"><input type="hidden" name="id" value={id} /><button className="btn btn-ghost" type="submit">Delete agent and its history</button></form> : null}
+          {canManage ? <form action={deleteAgentAction} className="card-foot"><input type="hidden" name="id" value={id} /><button className="btn btn-danger" type="submit">Delete agent and its history</button></form> : null}
         </section>
       </div>
     </>

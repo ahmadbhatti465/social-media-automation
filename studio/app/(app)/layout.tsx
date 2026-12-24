@@ -1,6 +1,3 @@
-import Link from "next/link";
-
-import { logoutAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
 import { relative } from "@/lib/format";
 import { pendingApprovalCount, resolveClient } from "@/lib/queries";
@@ -9,9 +6,9 @@ import { getOnboarding } from "@/lib/onboarding";
 import { platformLevel } from "@/lib/platform/admin";
 import { can } from "@/lib/rbac";
 import { listPendingApprovals } from "@/lib/runtime/approvals";
-import { Nav, type NavItem } from "./nav";
+import type { NavItem } from "./nav";
 import QueryToasts from "../query-toasts";
-import { Sidebar } from "./components/sidebar";
+import { AppFrame } from "./components/sidebar";
 import { CommandPalette } from "./components/command-palette";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -33,21 +30,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/agents", label: "Agents", icon: "sparkles" },
     { href: "/inbox", label: "Inbox", icon: "check", count: runtimePending },
     { href: "/approvals", label: "Approvals", icon: "approvals", count: pending },
-    { href: "/listings", label: "Listings", icon: "listings" },
-    { href: "/leads", label: "Leads", icon: "leads" },
-    { href: "/calls", label: "Calls", icon: "calls" },
-    { href: "/calendar", label: "Calendar", icon: "calendar" },
-    { href: "/competitors", label: "Competitors", icon: "target" },
-    { href: "/analytics", label: "Analytics", icon: "analytics" },
-    { href: "/settings", label: "Settings", icon: "settings" },
-    ...(operator ? [{ href: "/admin", label: "Platform admin", icon: "alert-circle" as const }] : []),
+    { href: "/listings", label: "Listings", icon: "listings", section: "Pipeline" },
+    { href: "/leads", label: "Leads", icon: "leads", section: "Pipeline" },
+    { href: "/calls", label: "Calls", icon: "calls", section: "Pipeline" },
+    { href: "/calendar", label: "Calendar", icon: "calendar", section: "Pipeline" },
+    { href: "/competitors", label: "Competitors", icon: "target", section: "Insights" },
+    { href: "/analytics", label: "Analytics", icon: "analytics", section: "Insights" },
+    { href: "/settings", label: "Settings", icon: "settings", section: "Workspace" },
+    ...(operator ? [{ href: "/admin", label: "Platform admin", icon: "alert-circle" as const, section: "Workspace" }] : []),
   ];
 
   return (
-    <div className="shell">
-      <Sidebar user={user} client={client} pending={pending} items={items} />
-
-      <main className="main">
+    <>
+      <AppFrame user={user} client={client} pending={pending} items={items}>
         <div className="content">
           {user.support ? (
             <div className="notice notice-warn row" role="status" style={{ justifyContent: "space-between", marginBottom: 16 }}>
@@ -59,10 +54,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           ) : null}
           {children}
         </div>
-      </main>
+      </AppFrame>
 
       <CommandPalette items={items} />
       <QueryToasts />
-    </div>
+    </>
   );
 }

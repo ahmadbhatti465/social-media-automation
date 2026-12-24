@@ -46,7 +46,7 @@ export default async function InvitePage({
             {sp.error ? <div className="notice notice-danger" role="alert">{sp.error}</div> : null}
             <input className="input" name="name" placeholder="Full name" required minLength={2} />
             <PasswordInput id="password" name="password" autoComplete="new-password" placeholder="Password" required minLength={8} />
-            <button className="btn" type="submit">Accept invite</button>
+            <button className="btn btn-primary btn-lg" type="submit">Accept invite</button>
           </form>
         )}
       </div>
