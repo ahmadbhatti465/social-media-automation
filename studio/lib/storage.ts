@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 const endpoint = process.env.S3_ENDPOINT || "";
@@ -22,13 +22,18 @@ function s3(): S3Client {
     throw new Error("STORAGE_DRIVER=s3 requires S3_ENDPOINT");
   }
   if (!client) {
+    const accessKeyId = process.env.S3_ACCESS_KEY || "";
+    const secretAccessKey = process.env.S3_SECRET_KEY || "";
+    if (process.env.NODE_ENV === "production" && (!accessKeyId || !secretAccessKey)) {
+      throw new Error("S3_ACCESS_KEY / S3_SECRET_KEY must be set in production");
+    }
     client = new S3Client({
       endpoint,
       region,
       forcePathStyle: true,
       credentials: {
-        accessKeyId: process.env.S3_ACCESS_KEY || "minioadmin",
-        secretAccessKey: process.env.S3_SECRET_KEY || "minioadmin",
+        accessKeyId: accessKeyId || "minioadmin",
+        secretAccessKey: secretAccessKey || "minioadmin",
       },
     });
   }
@@ -37,6 +42,27 @@ function s3(): S3Client {
 
 export function storageMode(): "s3" | "local" {
   return useS3 ? "s3" : "local";
+}
+
+/**
+ * Audit M8: media keys come from request paths (/api/media/<key>), so a key must
+ * never be able to traverse out of the store. Rejects absolute paths, backslashes,
+ * NUL, over-long keys and any "." / ".." segment. Keys we mint look like
+ * "<clientId>/<uuid>.<ext>".
+ */
+function assertSafeKey(key: string): void {
+  if (!key || typeof key !== "string" || key.length > 512) throw new Error("invalid media key");
+  if (/[\\\0]/.test(key) || key.startsWith("/")) throw new Error("invalid media key");
+  if (key.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) throw new Error("invalid media key");
+}
+
+/** Resolves a local key to an absolute path, confirming it stays inside localDir. */
+function safeLocalPath(key: string): string {
+  assertSafeKey(key);
+  const root = path.resolve(localDir);
+  const target = path.resolve(root, key);
+  if (target !== root && !target.startsWith(root + path.sep)) throw new Error("invalid media key");
+  return target;
 }
 
 /**
@@ -58,28 +84,41 @@ export async function putObject(
   body: Buffer | string,
   contentType: string,
 ): Promise<string> {
+  assertSafeKey(key);
   if (useS3) {
     await s3().send(
       new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }),
     );
     return key;
   }
-  const target = path.join(localDir, key);
+  const target = safeLocalPath(key);
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.writeFile(target, body);
   return key;
 }
 
 export async function getObject(key: string): Promise<Buffer> {
+  assertSafeKey(key);
   if (useS3) {
     const res = await s3().send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     const bytes = await res.Body!.transformToByteArray();
     return Buffer.from(bytes);
   }
-  return fs.readFile(path.join(localDir, key));
+  return fs.readFile(safeLocalPath(key));
+}
+
+/** Deletes one object (audit M6: media must be removed on workspace deletion). */
+export async function deleteObject(key: string): Promise<void> {
+  assertSafeKey(key);
+  if (useS3) {
+    await s3().send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    return;
+  }
+  await fs.rm(safeLocalPath(key), { force: true });
 }
 
 export async function presign(key: string, expiresIn = 3600): Promise<string> {
+  assertSafeKey(key);
   if (!useS3) return `/api/media/${key}`;
   return getSignedUrl(
     s3(),
@@ -89,7 +128,7 @@ export async function presign(key: string, expiresIn = 3600): Promise<string> {
 }
 
 export function localPathFor(key: string): string {
-  return path.join(localDir, key);
+  return safeLocalPath(key);
 }
 
 export async function ensureLocalDir(): Promise<void> {

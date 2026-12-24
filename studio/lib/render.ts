@@ -34,13 +34,21 @@ async function pickFont(): Promise<string | null> {
   return null;
 }
 
-function esc(text: string): string {
-  return text
-    .replace(/\r?\n/g, " ")
-    .replace(/\\/g, "\\\\")
-    .replace(/'/g, "\\'")
-    .replace(/:/g, "\\:")
-    .replace(/%/g, "\\%");
+/**
+ * Audit M8: ffmpeg filtergraph single-quoting for a path/value. Forward slashes
+ * (ffmpeg accepts them on Windows) sidestep backslash escaping, and the single
+ * quote is closed-escaped-reopened per ffmpeg's rule. Used for file paths passed
+ * to drawtext so a Windows "C:/..." font path or a temp path no longer breaks
+ * the graph, and so overlay text is never interpolated into it at all.
+ */
+function ffQuote(p: string): string {
+  return "'" + p.replace(/\\/g, "/").replace(/'/g, "'\\''") + "'";
+}
+
+/** Overlay text is written to a file (textfile=), never inlined, so it can't
+ * inject filtergraph syntax. Only strip newlines, which drawtext cannot render. */
+function oneLine(text: string): string {
+  return (text || "").replace(/\r?\n/g, " ");
 }
 
 export interface RenderInput {
@@ -55,7 +63,7 @@ export interface RenderInput {
 
 /**
  * Builds a vertical (default 1080x1920) slideshow with slow zoom, a title
- * overlay and an optional voiceover. Pure ffmpeg — no per-render cost.
+ * overlay and an optional voiceover. Pure ffmpeg, no per-render cost.
  */
 export async function renderSlideshow(input: RenderInput): Promise<Buffer> {
   const width = input.width ?? 1080;
@@ -96,18 +104,20 @@ export async function renderSlideshow(input: RenderInput): Promise<Buffer> {
     }
 
     const font = await pickFont();
-    const fontArg = font ? `fontfile=${font}:` : "";
-    const title = esc(input.title);
-    const subtitle = input.subtitle ? esc(input.subtitle) : "";
+    const fontArg = font ? `fontfile=${ffQuote(font)}:` : "";
 
+    const titleFile = path.join(dir, "title.txt");
+    await fs.writeFile(titleFile, oneLine(input.title));
     const titleFilter =
-      `${fontArg}text='${title}':fontcolor=white:fontsize=64:line_spacing=10:` +
+      `${fontArg}textfile=${ffQuote(titleFile)}:fontcolor=white:fontsize=64:line_spacing=10:` +
       `x=(w-text_w)/2:y=h-580:box=1:boxcolor=black@0.45:boxborderw=28`;
 
-    if (subtitle) {
+    if (input.subtitle) {
+      const subtitleFile = path.join(dir, "subtitle.txt");
+      await fs.writeFile(subtitleFile, oneLine(input.subtitle));
       filters.push(`[vc]drawtext=${titleFilter}[vt]`);
       filters.push(
-        `[vt]drawtext=${fontArg}text='${subtitle}':fontcolor=0xd6d3d1:fontsize=38:` +
+        `[vt]drawtext=${fontArg}textfile=${ffQuote(subtitleFile)}:fontcolor=0xd6d3d1:fontsize=38:` +
           `x=(w-text_w)/2:y=h-440:box=1:boxcolor=black@0.35:boxborderw=20[vout]`,
       );
     } else {

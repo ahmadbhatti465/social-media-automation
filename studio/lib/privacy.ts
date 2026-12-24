@@ -1,5 +1,6 @@
 import { audit } from "./audit";
 import { one, tx } from "./db";
+import { deleteObject } from "./storage";
 import { withTenant } from "./tenant";
 
 const MAX_ROWS = 50_000;
@@ -27,6 +28,27 @@ export async function exportWorkspace(clientId: string): Promise<Record<string, 
     campaign_goals: await q(db, `SELECT * FROM campaign_goals WHERE client_id=$1`),
     campaign_posts: await q(db, `SELECT * FROM campaign_posts WHERE client_id=$1`),
     brand_memory: await q(db, `SELECT id, kind, text, created_at FROM brand_memory WHERE client_id=$1`),
+    // Audit M6: the legacy real-estate pipelines hold most of a workspace's
+    // personal data; a complete (GDPR) export must include them.
+    leads: await q(db, `SELECT * FROM leads WHERE client_id=$1 ORDER BY created_at`),
+    lead_events: await q(db, `SELECT e.* FROM lead_events e JOIN leads l ON l.id=e.lead_id WHERE l.client_id=$1`),
+    appointments: await q(db, `SELECT a.* FROM appointments a JOIN leads l ON l.id=a.lead_id WHERE l.client_id=$1`),
+    calls: await q(db, `SELECT c.* FROM calls c JOIN leads l ON l.id=c.lead_id WHERE l.client_id=$1`),
+    conversations: await q(db, `SELECT c.* FROM conversations c JOIN leads l ON l.id=c.lead_id WHERE l.client_id=$1`),
+    content_items: await q(db, `SELECT * FROM content_items WHERE client_id=$1 ORDER BY created_at`),
+    listings: await q(db, `SELECT * FROM listings WHERE client_id=$1`),
+    listing_kits: await q(db, `SELECT k.* FROM listing_kits k JOIN listings li ON li.id=k.listing_id WHERE li.client_id=$1`),
+    properties: await q(db, `SELECT * FROM properties WHERE client_id=$1`),
+    media_assets: await q(db, `SELECT * FROM media_assets WHERE client_id=$1`),
+    cost_ledger: await q(db, `SELECT * FROM cost_ledger WHERE client_id=$1`),
+    social_accounts: await q(db, `SELECT id, platform, handle, status, created_at FROM social_accounts WHERE client_id=$1`),
+    database_contacts: await q(db, `SELECT * FROM database_contacts WHERE client_id=$1`),
+    lead_magnets: await q(db, `SELECT * FROM lead_magnets WHERE client_id=$1`),
+    farm_areas: await q(db, `SELECT * FROM farm_areas WHERE client_id=$1`),
+    reviews: await q(db, `SELECT * FROM reviews WHERE client_id=$1`),
+    competitors: await q(db, `SELECT * FROM competitors WHERE client_id=$1`),
+    competitor_posts: await q(db, `SELECT p.* FROM competitor_posts p JOIN competitors co ON co.id=p.competitor_id WHERE co.client_id=$1`),
+    competitor_reports: await q(db, `SELECT * FROM competitor_reports WHERE client_id=$1`),
   }));
   const client = await one(`SELECT id, slug, name, timezone, status, created_at FROM clients WHERE id=$1`, [clientId]);
   return { exported_at: new Date().toISOString(), workspace: client, ...out };
@@ -43,6 +65,18 @@ export async function deleteWorkspace(clientId: string, userId: string, confirm:
   const sub = await withTenant(clientId, async (db) => (await db.query<{ status: string; stripe_subscription_id: string | null }>(`SELECT status, stripe_subscription_id FROM subscriptions WHERE client_id=$1`, [clientId])).rows[0]);
   if (sub?.stripe_subscription_id && ["active", "trialing", "past_due"].includes(sub.status)) throw new Error("Cancel your subscription in Billing first, then delete the workspace.");
   console.warn(`[privacy] deleting workspace ${clientId} requested by ${userId}`);
+
+  // Audit M6: the DB rows cascade-delete, but the stored media files do not.
+  // Remove them first (best-effort) so deletion leaves nothing behind. Keys are
+  // gathered while the rows still exist.
+  const keys = await withTenant(clientId, async (db) => (await db.query<{ storage_key: string }>(
+    `SELECT storage_key FROM media_assets WHERE client_id=$1 AND storage_key <> ''`, [clientId])).rows.map((r) => r.storage_key));
+  let purged = 0;
+  for (const key of keys) {
+    try { await deleteObject(key); purged += 1; } catch (e) { console.error("[privacy] media delete failed", key, e); }
+  }
+  console.warn(`[privacy] purged ${purged}/${keys.length} media objects for ${clientId}`);
+
   await audit({ clientId, actor: { type: "user", id: userId }, action: "workspace.delete" }); // gone with the cascade; the console line above is the durable trace
   await tx(async (db) => { await db.query(`DELETE FROM clients WHERE id=$1`, [clientId]); });
 }
