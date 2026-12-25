@@ -25,6 +25,7 @@
     "bullmq": "^6.9.0",
     "ffmpeg-static": "^5.2.0",
     "ioredis": "^6.1.1",
+    "libphonenumber-js": "1.13.19",
     "next": "15.5.29",
     "openai": "4.79.1",
     "pg": "8.13.1",

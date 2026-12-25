@@ -16,33 +16,11 @@ import {
   verifyPassword,
 } from "./password";
 import { activeSupportSession, SUPPORT_COOKIE, SUPPORT_MINUTES } from "./platform/support";
+import { sign } from "./secret";
 import type { SessionUser } from "./types";
 
 const COOKIE = "rea_session";
 const TTL_DAYS = 7;
-
-/**
- * Session-signing secret. In production a missing or placeholder value is fatal:
- * a known secret makes every session cookie forgeable, so we refuse to sign with
- * one rather than fall back to a public default.
- */
-function authSecret(): string {
-  const s = process.env.AUTH_SECRET;
-  const weak =
-    !s ||
-    s.length < 16 ||
-    s === "dev-only-secret-change-me" ||
-    s.includes("change_me") ||
-    s.includes("change-me") ||
-    s.includes("dev_only");
-  if (weak) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("AUTH_SECRET must be set to a strong (16+ char) value in production");
-    }
-    return s || "dev-only-secret-change-me";
-  }
-  return s;
-}
 
 /**
  * A valid scrypt hash used only to keep failed sign-ins roughly constant-time
@@ -52,10 +30,6 @@ const DUMMY_HASH =
   "scrypt$16384$8$1$WGVBAzBhUoZx9NPFxxfp7A$u09qOhlFceZJVPQ84uvGPM9bONJeqJvZkrx9WESEFfHoirnDbo3pNq_zViFoSdDO4eHS7nN4vqgdBgk6lXq0FA";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function sign(payload: string): string {
-  return crypto.createHmac("sha256", authSecret()).update(payload).digest("base64url");
-}
 
 export function createSessionToken(userId: string): string {
   const exp = Date.now() + TTL_DAYS * 24 * 60 * 60 * 1000;

@@ -24,7 +24,7 @@ const client = {
   country: "US",
   currency: "USD",
   content_language: "en",
-  industry: "real-estate",
+  industry: "real-estate", postal_address: "",
   monthly_cost_cap_usd: 400,
   created_at: new Date().toISOString(),
 } satisfies Client;

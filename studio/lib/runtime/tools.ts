@@ -1,5 +1,8 @@
 import { decryptSecret } from "../crypto";
-import { sendEmail } from "../email";
+import { emailContact } from "../comms/email";
+import { mayContact } from "../comms/gate";
+import { getWorkspace } from "../queries";
+import type { Lead } from "../types";
 import { withTenant } from "../tenant";
 import type { RiskTier } from "../agents/risk";
 import { assertSafeUrl, fillPath, MAX_RESPONSE_BYTES, readCapped, resolveAndCheck, validateInput } from "./safe-http";
@@ -14,7 +17,6 @@ export interface ToolSpec {
 }
 export interface ToolOutcome { ok: boolean; output: unknown }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Context every builtin tool receives: the tenant it is running for. */
@@ -69,8 +71,20 @@ const BUILTIN: Record<string, ToolSpec & { run: (input: any, ctx: ToolRunCtx) =>
       if (!(await recipientsAllowed(ctx.clientId, i.to))) {
         return { ok: false, output: { error: "recipient not permitted: email a known contact of this workspace, or a domain in OUTBOUND_EMAIL_ALLOWED_DOMAINS" } };
       }
-      const r = await sendEmail({ to: i.to, subject: i.subject, text: i.body, html: `<p>${esc(i.body).replace(/\n/g, "<br>")}</p>` });
-      return { ok: true, output: { id: r.id, mode: r.mode } };
+      const client = await getWorkspace(ctx.clientId);
+      const leads = await withTenant(ctx.clientId, async (db) => (await db.query<Lead>(`SELECT * FROM leads WHERE client_id=$1 AND lower(email)=ANY($2)`, [ctx.clientId, i.to.map((e) => e.toLowerCase())])).rows);
+      for (const l of leads) {
+        const may = await mayContact(client, l, "email");
+        if (!may.ok) return { ok: false, output: { error: `${l.email}: ${may.reason}` } };
+      }
+      // One message each: recipients never see each other, and every unsubscribe link is the reader's own.
+      const sent: { id: string; mode: string }[] = [];
+      for (const to of i.to) {
+        try { sent.push(await emailContact(client, to, i.subject, i.body)); } catch (e) {
+          return { ok: false, output: { error: `${to}: ${(e as Error).message}`, already_sent_to: i.to.slice(0, sent.length) } };
+        }
+      }
+      return { ok: true, output: { id: sent[0].id, mode: sent[0].mode, sent: sent.length } };
     },
   },
 };

@@ -27,6 +27,7 @@ export interface Client {
   currency: string;
   content_language: string;
   industry: string;
+  postal_address: string;
   monthly_cost_cap_usd: number;
   created_at: string;
 }

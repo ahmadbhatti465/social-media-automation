@@ -141,9 +141,9 @@ area: export changes back to JSON and commit them.
 | `ANTHROPIC_API_KEY` | live only | agents and campaigns |
 | `OPENAI_API_KEY` | live only | content text + image generation |
 | `POSTIZ_API_URL` / `POSTIZ_API_KEY` | optional | publishing for accounts not connected directly |
-| `VAPI_API_KEY` / `VAPI_PHONE_NUMBER_ID` | for calls | outbound calling; without them calls are off |
+| `VAPI_API_KEY` | for calls | outbound calling; without them calls are off |
 | `VAPI_WEBHOOK_SECRET` | for calls | Vapi tool-call + end-of-call callbacks |
-| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_PHONE_NUMBER` | for texts | SMS; without them texts are off |
+| `COMMS_APPROVED_COUNTRIES` | no | countries where the AI may call and text (default `US`; `GB`, `CA`, `AU` have rules written but need a lawyer first). Each workspace connects its own Twilio number under Settings |
 | `RESEND_API_KEY` / `RESEND_FROM` | live only | magic links + reports |
 | `CALCOM_API_KEY` / `CALCOM_EVENT_TYPE_ID` | optional | external booking sync |
 | `REPORT_TO` | optional | used only when a workspace has no owner to email |

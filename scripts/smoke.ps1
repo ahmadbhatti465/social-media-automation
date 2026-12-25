@@ -66,7 +66,7 @@ $lead = Api POST "/api/v1/leads" @{
   source       = "website"
   city         = "Austin"
   notes        = "Pre-approved, timeline 45 days, wants a showing this weekend."
-  consent_basis = "form opt-in"
+  consent      = @{ channels = @("call", "sms"); ai_calls = $true; wording = "I agree to automated calls and texts about my enquiry."; source = "smoke test" }
 }
 Assert-True $lead.created "lead created"
 Assert-True ($lead.lead.score -ge 50) "lead scored ($($lead.lead.score)) with reasons"

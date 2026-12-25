@@ -1,6 +1,9 @@
 import { packFor, workspaceLabel } from "./industries";
 import { prompt } from "./prompts";
-import { assertConfigured, simulated } from "./providers";
+import { assertCalls, phoneAccount } from "./comms/accounts";
+import { CALL_LANGUAGES } from "./comms/messages";
+import { countryName, languageName } from "./locale";
+import { simulated } from "./providers";
 import { tSql } from "./tenant";
 import type { Client, Lead } from "./types";
 
@@ -8,15 +11,15 @@ const API = "https://api.vapi.ai";
 const KEY = process.env.VAPI_API_KEY || "";
 const APP_URL = (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
 
-const CONFIGURED = Boolean(KEY && process.env.VAPI_PHONE_NUMBER_ID);
-export const VAPI_MOCK = simulated(CONFIGURED);
-/** Calls can be placed, or are simulated. */
-export const VAPI_READY = CONFIGURED || VAPI_MOCK;
+export const VAPI_MOCK = simulated(Boolean(KEY));
 
 // Audit H5: this must match the route that actually handles Vapi tool calls and
 // end-of-call reports (app/api/v1/calls/webhook). The old /api/webhooks/vapi
 // path 404'd, so bookings, DNC opt-outs and reports were silently lost.
 const WEBHOOK = `${APP_URL}/api/v1/calls/webhook`;
+
+// The secret goes in a header we name, which our webhook checks (docs.vapi.ai/server-url/server-authentication).
+const SERVER = { url: WEBHOOK, headers: { "X-Vapi-Secret": process.env.VAPI_WEBHOOK_SECRET || "" } };
 
 const TOOLS = [
   {
@@ -26,7 +29,7 @@ const TOOLS = [
       description: "Get the next open appointment slots.",
       parameters: { type: "object", properties: {} },
     },
-    server: { url: WEBHOOK, secret: process.env.VAPI_WEBHOOK_SECRET || "" },
+    server: SERVER,
   },
   {
     type: "function",
@@ -42,7 +45,7 @@ const TOOLS = [
         required: ["slot_start"],
       },
     },
-    server: { url: WEBHOOK, secret: process.env.VAPI_WEBHOOK_SECRET || "" },
+    server: SERVER,
   },
   {
     type: "function",
@@ -55,16 +58,7 @@ const TOOLS = [
         required: ["message"],
       },
     },
-    server: { url: WEBHOOK, secret: process.env.VAPI_WEBHOOK_SECRET || "" },
-  },
-  {
-    type: "function",
-    function: {
-      name: "transfer_to_human",
-      description: "Transfer to the agent immediately when there is a buying signal or the caller asks.",
-      parameters: { type: "object", properties: { reason: { type: "string" } } },
-    },
-    server: { url: WEBHOOK, secret: process.env.VAPI_WEBHOOK_SECRET || "" },
+    server: SERVER,
   },
   {
     type: "function",
@@ -76,39 +70,45 @@ const TOOLS = [
         properties: { reason: { type: "string" } },
       },
     },
-    server: { url: WEBHOOK, secret: process.env.VAPI_WEBHOOK_SECRET || "" },
+    server: SERVER,
   },
 ];
 
-export async function assistantPayload(client: Client): Promise<Record<string, unknown>> {
+/** With a number to hand over to, the call really is transferred. Without one, a person is asked to ring back. */
+const handoffTool = (number: string) => number
+  ? { type: "transferCall", destinations: [{ type: "number", number }], function: { name: "transfer_to_human", description: "Transfer to a person when the caller asks for one or is ready to buy.", parameters: { type: "object", properties: {} } } }
+  : { type: "function", function: { name: "transfer_to_human", description: "Ask the team to ring back when the caller wants a person.", parameters: { type: "object", properties: { reason: { type: "string" } } } }, server: SERVER };
+
+export async function assistantPayload(client: Client, handoff = ""): Promise<Record<string, unknown>> {
+  const lang = CALL_LANGUAGES[client.content_language];
+  if (!lang) throw new Error(`The caller does not speak ${languageName(client.content_language)} yet. It speaks English, Spanish and French.`);
   const basePrompt = await prompt(packFor(client.industry).prompts.call);
   const system =
     (basePrompt ||
       "You are a business's assistant. Disclose you are an AI in the first sentence.") +
-    `\n\nBUSINESS\n${workspaceLabel(client)}\nOffer: ${client.offer}\nMarket: ${client.brand_json?.city ?? ""}\n`;
+    `\n\nBUSINESS\n${workspaceLabel(client)}\nOffer: ${client.offer}\nMarket: ${[client.brand_json?.city, countryName(client.country)].filter(Boolean).join(", ")}\nSpeak ${languageName(client.content_language)} for the whole call. The opening line has already said that you are an AI and that the call is recorded.\n`;
 
   return {
     name: `${client.name} Assistant`,
-    firstMessage: `Hi, this is an AI assistant calling on behalf of ${client.name}. Is now an okay time?`,
+    firstMessage: lang.opening(client.name),
     model: {
       provider: "openai",
       model: process.env.OPENAI_TEXT_MODEL || "gpt-4.1",
       temperature: 0.5,
       messages: [{ role: "system", content: system }],
+      tools: [...TOOLS, handoffTool(handoff)],
     },
-    voice: { provider: "vapi", voiceId: "Elliot" },
-    transcriber: { provider: "deepgram", model: "nova-3", language: "en" },
-    serverUrl: WEBHOOK,
-    serverUrlSecret: process.env.VAPI_WEBHOOK_SECRET || "",
-    recordingEnabled: true,
+    voice: lang.voice,
+    transcriber: lang.transcriber,
+    server: SERVER,
+    artifactPlan: { recordingEnabled: true },
     endCallFunctionEnabled: true,
     maxDurationSeconds: 240,
     silenceTimeoutSeconds: 30,
-    tools: TOOLS,
   };
 }
 
-export async function ensureAssistant(client: Client): Promise<string> {
+export async function ensureAssistant(client: Client, handoff = ""): Promise<string> {
   if (VAPI_MOCK) return `mock-assistant-${client.slug}`;
 
   // Audit H5: each tenant gets its own assistant, carrying its own name, prompt,
@@ -116,7 +116,7 @@ export async function ensureAssistant(client: Client): Promise<string> {
   // (and update) it rather than minting a new assistant on every call, and we no
   // longer share one global VAPI_ASSISTANT_ID across every workspace.
   const existing = (client.brand_json?.vapi_assistant_id as string) || "";
-  const payload = await assistantPayload(client);
+  const payload = await assistantPayload(client, handoff);
 
   if (existing) {
     const res = await fetch(`${API}/assistant/${existing}`, {
@@ -163,14 +163,16 @@ export async function startCall(
     return { providerCallId: id, mode: "mock" };
   }
 
-  assertConfigured(CONFIGURED, "Calls are");
-  const assistantId = await ensureAssistant(client);
+  assertCalls();
+  const account = await phoneAccount(client.id);
+  if (!account?.vapiNumberId) throw new Error("Connect your phone number under Settings > Calls, texts and email first.");
+  const assistantId = await ensureAssistant(client, account.handoff);
   const res = await fetch(`${API}/call`, {
     method: "POST",
     headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       assistantId,
-      phoneNumberId: process.env.VAPI_PHONE_NUMBER_ID,
+      phoneNumberId: account.vapiNumberId,
       customer: { number: lead.phone, name: lead.contact_name || "there" },
       metadata: { lead_id: lead.id, client_id: client.id },
     }),

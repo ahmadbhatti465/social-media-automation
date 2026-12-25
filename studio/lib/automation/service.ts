@@ -4,29 +4,32 @@ import { listCompetitors, runDaily } from "../competitors";
 import { ideate, produce } from "../content";
 import { one } from "../db";
 import { callQueue, outreach, scoreLead, startCall } from "../leads";
+import { callsUnavailable } from "../comms/accounts";
+import { mayContact } from "../comms/gate";
 import { captureError } from "../ops/errors";
 import { reportRecipients, sendWeeklyReport } from "../reports";
 import { sMany, tMany, tOne, tSql } from "../tenant";
 import type { Client, Lead } from "../types";
-import { VAPI_READY } from "../vapi";
 import { isTask, nextRun, TASKS, tooLate, type TaskDef, type TaskName } from "./schedule";
 
 interface Row { task: string; enabled: boolean; next_run_at: Date | null; last_run_at: Date | null; last_status: string; last_note: string }
 export interface ScheduleView extends TaskDef { task: TaskName; enabled: boolean; nextRunAt: Date | null; lastRunAt: Date | null; lastStatus: string; lastNote: string; unavailable: string }
 
-const unavailable = (task: TaskName): string => (task === "calls" && !VAPI_READY ? "Calls are not set up on this server." : "");
+const unavailable = async (clientId: string, task: TaskName): Promise<string> => (task === "calls" ? callsUnavailable(clientId) : "");
 
 export async function listSchedules(clientId: string): Promise<ScheduleView[]> {
   const rows = new Map((await tMany<Row & { client_id: string }>(clientId, `SELECT * FROM workspace_schedules WHERE client_id=$1`, [clientId])).map((r) => [r.task, r]));
+  const noCalls = await unavailable(clientId, "calls");
   return (Object.keys(TASKS) as TaskName[]).map((task) => {
     const r = rows.get(task);
-    return { ...TASKS[task], task, enabled: !!r?.enabled, nextRunAt: r?.enabled ? r.next_run_at : null, lastRunAt: r?.last_run_at ?? null, lastStatus: r?.last_status ?? "", lastNote: r?.last_note ?? "", unavailable: unavailable(task) };
+    return { ...TASKS[task], task, enabled: !!r?.enabled, nextRunAt: r?.enabled ? r.next_run_at : null, lastRunAt: r?.last_run_at ?? null, lastStatus: r?.last_status ?? "", lastNote: r?.last_note ?? "", unavailable: task === "calls" ? noCalls : "" };
   });
 }
 
 export async function setSchedule(client: Pick<Client, "id" | "timezone">, userId: string, task: string, on: boolean): Promise<void> {
   if (!isTask(task)) throw new Error("Unknown automation.");
-  if (on && unavailable(task)) throw new Error(unavailable(task));
+  const why = on ? await unavailable(client.id, task) : "";
+  if (why) throw new Error(why);
   await tSql(client.id,
     `INSERT INTO workspace_schedules (client_id, task, enabled, next_run_at) VALUES ($1,$2,$3,$4)
      ON CONFLICT (client_id, task) DO UPDATE SET enabled=$3, next_run_at=$4, updated_at=now()`,
@@ -77,12 +80,13 @@ export async function runScheduled(run: DueRun, now = new Date()): Promise<"stal
     tSql(clientId, `UPDATE workspace_schedules SET last_status=$3, last_note=$4, updated_at=now() WHERE client_id=$1 AND task=$2`, [clientId, task, status, note.slice(0, 300)]);
 
   if (tooLate(task, slot, now)) { await finish("skipped", "Missed its time, so it waits for the next one."); return "skipped"; }
-  if (unavailable(task)) { await finish("skipped", unavailable(task)); return "skipped"; }
+  const why = await unavailable(clientId, task);
+  if (why) { await finish("skipped", why); return "skipped"; }
   if (task !== "report") { // the report is an email about past work; everything else spends
     try { await guardLegacySpend(client); } catch (e) { await finish("skipped", (e as Error).message); return "skipped"; }
   }
   try {
-    await finish("ok", await WORK[task](client));
+    await finish("ok", await WORK[task](client, now));
     return "ok";
   } catch (e) {
     await finish("failed", (e as Error).message);
@@ -102,7 +106,7 @@ async function each<T>(items: T[], done: string, nothing: string, fn: (item: T) 
   return `${ok} ${done}${errors.length ? `, ${errors.length} failed: ${errors[0]}` : ""}`;
 }
 
-const WORK: Record<TaskName, (client: Client) => Promise<string>> = {
+const WORK: Record<TaskName, (client: Client, now: Date) => Promise<string>> = {
   async competitors(client) {
     if (!(await listCompetitors(client.id)).some((c) => c.active)) return "No competitors to check. Add them under Competitors.";
     const r = await runDaily(client, { ideaCount: 3 });
@@ -128,8 +132,10 @@ const WORK: Record<TaskName, (client: Client) => Promise<string>> = {
   async reactivation(client) {
     const leads = await tMany<Lead>(client.id,
       `SELECT * FROM leads WHERE client_id=$1 AND status='contacted' AND email<>'' AND dnc_at IS NULL AND last_contact_at < now() - interval '30 days'
-        ORDER BY last_contact_at LIMIT 10`, [client.id]);
-    return each(leads, "leads emailed", "No old leads to contact", (l) => outreach(client, l, "email"));
+        ORDER BY last_contact_at LIMIT 50`, [client.id]);
+    const allowed: Lead[] = [];
+    for (const l of leads) if (allowed.length < 10 && (await mayContact(client, l, "email")).ok) allowed.push(l);
+    return each(allowed, "leads emailed", "No old leads to contact", (l) => outreach(client, l, "email"));
   },
-  calls: async (client) => each(await callQueue(client, 2), "calls started", "Nobody to call right now", (l) => startCall(client, l)),
+  calls: async (client, now) => each(await callQueue(client, 2, now), "calls started", "Nobody to call right now", (l) => startCall(client, l, now)),
 };

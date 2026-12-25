@@ -54,7 +54,7 @@ ok "seed leads visible ($COUNT)"
 
 STAMP=$(date +%H%M%S)
 echo -n "[lead ingest + scoring] "
-LEAD=$(api POST /api/v1/leads "{\"contact_name\":\"Smoke $STAMP\",\"email\":\"smoke.$STAMP@example.com\",\"phone\":\"+1512555$(printf '%04d' $((RANDOM % 10000)))\",\"source\":\"website\",\"city\":\"Austin\",\"notes\":\"Pre-approved, timeline 45 days.\",\"consent_basis\":\"form opt-in\"}") || fail "lead ingest failed"
+LEAD=$(api POST /api/v1/leads "{\"contact_name\":\"Smoke $STAMP\",\"email\":\"smoke.$STAMP@example.com\",\"phone\":\"+1512555$(printf '%04d' $((RANDOM % 10000)))\",\"source\":\"website\",\"city\":\"Austin\",\"notes\":\"Pre-approved, timeline 45 days.\",\"consent\":{\"channels\":[\"call\",\"sms\"],\"ai_calls\":true,\"wording\":\"I agree to automated calls and texts about my enquiry.\",\"source\":\"smoke test\"}}") || fail "lead ingest failed"
 CREATED=$(echo "$LEAD" | python3 -c "import sys,json; print(json.load(sys.stdin).get('created',False))" 2>/dev/null || echo False)
 [[ "$CREATED" == "True" ]] || fail "lead not created"
 LEAD_ID=$(echo "$LEAD" | python3 -c "import sys,json; print(json.load(sys.stdin).get('lead',{}).get('id',''))" 2>/dev/null || echo "")

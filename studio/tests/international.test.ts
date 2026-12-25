@@ -17,7 +17,7 @@ import type { Client } from "../lib/types";
 const bakery = {
   id: "b", slug: "crumb", name: "Crumb Bakery", brokerage: "Crumb Bakery", timezone: "Europe/London", status: "active", license_no: "",
   brand_json: { city: "Leeds" }, icp_json: {}, offer: "", price_range: "", monthly_cost_cap_usd: 400, created_at: "",
-  country: "GB", currency: "GBP", content_language: "en", industry: "general",
+  country: "GB", currency: "GBP", content_language: "en", industry: "general", postal_address: "",
 } satisfies Client;
 const clinic: Client = { ...bakery, name: "Noor Clinic", brokerage: "", brand_json: { city: "Dubai" }, country: "AE", currency: "AED", content_language: "ar", timezone: "Asia/Dubai" };
 const agent: Client = { ...bakery, name: "Jordan Ellis", brokerage: "Summit Realty", license_no: "TX-1", country: "US", currency: "USD", industry: "real-estate" };

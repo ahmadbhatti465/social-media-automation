@@ -18,7 +18,7 @@ const RLS_TABLES = [
   "agents", "tool_connections", "http_tools", "runs", "run_steps", "approval_requests", "policies",
   "webhook_endpoints", "webhook_deliveries", "agent_versions", "eval_cases", "eval_runs", "eval_results",
   "platform_admins", "support_sessions", "platform_audit", "error_groups", "error_events",
-  "workspace_schedules",
+  "workspace_schedules", "contact_consents", "contact_opt_outs", "phone_accounts",
 ];
 
 test("every tenant GaaS table has row-level security enabled", () => {

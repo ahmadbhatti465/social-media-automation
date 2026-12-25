@@ -122,14 +122,13 @@ test("automation: each workspace on its own clock, once per slot, and only its o
   });
 
   await t.test("a call is charged per minute, once, above cost on every plan", async () => {
-    // A number whose local time is inside calling hours now, whatever the time of this test.
-    const hour = (tz: string) => Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date()));
-    const open = Intl.supportedValuesOf("timeZone").find((z) => hour(z) >= 9 && hour(z) < 19)!;
-    const client = { ...london.client, timezone: open };
-    const { lead } = await ingestLead(client, { contact_name: "Pat", phone: "+447700900123", consent_basis: "web form" });
-    assert.equal((await callQueue(client)).length, 1);
-    const { callId, providerCallId } = await startCall(client, lead);
-    assert.equal((await callQueue(client)).length, 0, "not called again a few minutes later");
+    const open = new Date("2027-06-15T17:00:00Z"); // noon on a Tuesday in Chicago
+    const { client } = london;
+    const { lead } = await ingestLead(client, { contact_name: "Pat", phone: "+13125550142", consent: { channels: ["call"], ai_calls: true, wording: "I agree to automated calls about my enquiry." } });
+    assert.equal((await callQueue(client, 10, new Date("2027-06-15T05:00:00Z"))).length, 0, "midnight there");
+    assert.equal((await callQueue(client, 10, open)).length, 1);
+    const { callId, providerCallId } = await startCall(client, lead, open);
+    assert.equal((await callQueue(client, 10, open)).length, 0, "not called again a few minutes later");
     const charged = () => tMany<{ quantity: number; credits: number }>(L, `SELECT quantity::float, credits::float FROM billable_events WHERE ref=$1`, [callId]);
     assert.equal((await charged()).length, 0, "nothing for a call that has not been answered");
 

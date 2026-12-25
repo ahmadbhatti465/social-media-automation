@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { saveSettingsAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
+import { phoneAccount } from "@/lib/comms/accounts";
 import { tMany } from "@/lib/tenant";
 import { INDUSTRIES, packFor } from "@/lib/industries";
 import { COUNTRIES, CURRENCIES, LANGUAGES } from "@/lib/locale";
@@ -27,6 +28,7 @@ export default async function SettingsPage({
     `SELECT platform, handle, status FROM social_accounts WHERE client_id = $1`,
     [client.id],
   );
+  const phone = await phoneAccount(client.id);
   const connected = new Map(accounts.map((a) => [a.platform, a]));
 
   const mock = process.env.MOCK_MODE !== "false";
@@ -47,6 +49,7 @@ export default async function SettingsPage({
         <nav className="tabs animate-in delay-75" aria-label="Settings">
           <span className="tab active" aria-current="page">General</span>
           <Link className="tab" href="/settings/automation">Automation</Link>
+          <Link className="tab" href="/settings/comms">Calls, texts &amp; email</Link>
           <Link className="tab" href="/settings/members">Team</Link>
           <Link className="tab" href="/settings/access">API keys &amp; audit log</Link>
           <Link className="tab" href="/settings/webhooks">Webhooks</Link>
@@ -250,7 +253,7 @@ export default async function SettingsPage({
             <div className="list small" style={{ marginTop: 14 }}>
               <Status label="LLM" value={Boolean(process.env.OPENAI_API_KEY)} />
               <Status label="Voice (Vapi)" value={Boolean(process.env.VAPI_API_KEY)} />
-              <Status label="SMS (Twilio)" value={Boolean(process.env.TWILIO_ACCOUNT_SID)} />
+              <Status label="Your phone number" value={Boolean(phone)} />
               <Status label="Publishing (Postiz)" value={Boolean(process.env.POSTIZ_API_KEY)} />
               <Status label="Email (Resend)" value={Boolean(process.env.RESEND_API_KEY)} />
             </div>

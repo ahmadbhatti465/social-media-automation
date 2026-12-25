@@ -53,19 +53,18 @@ const VALIDATE = `import("./lib/env").then((m) => { m = m.default ?? m; try { m.
 test("startup: Claude is required, optional features only when partly filled in", () => {
   assert.match(run(VALIDATE, LIVE), /VALID/);
   assert.match(run(VALIDATE, { ...LIVE, ANTHROPIC_API_KEY: "" }), /ANTHROPIC_API_KEY is not configured/);
-  const half = run(VALIDATE, { ...LIVE, VAPI_API_KEY: "v", TWILIO_ACCOUNT_SID: "AC1", POSTIZ_API_URL: "https://p.test" });
+  const half = run(VALIDATE, { ...LIVE, VAPI_API_KEY: "v", POSTIZ_API_URL: "https://p.test" });
   assert.match(half, /VAPI_WEBHOOK_SECRET is not configured \(calls/);
-  assert.match(half, /TWILIO_AUTH_TOKEN is not configured \(text messages/);
   assert.doesNotMatch(half, /POSTIZ/, "a base URL alone does not turn Postiz on");
 });
 
-test("production never pretends to send a text, call or post", () => {
-  const code = `Promise.all([import("./lib/twilio"), import("./lib/postiz"), import("./lib/vapi")]).then(async (all) => {
-    const [t, p, v] = all.map((m) => m.default ?? m);
-    const tries = [t.sendSms("+15125550100", "hi"), p.createPost([], new Date()), v.startCall({ phone: "+15125550100" }, {})];
+test("production never pretends to place a call or post", () => {
+  const code = `Promise.all([import("./lib/postiz"), import("./lib/vapi")]).then(async (all) => {
+    const [p, v] = all.map((m) => m.default ?? m);
+    const tries = [p.createPost([], new Date()), v.startCall({ phone: "+15125550100" }, {})];
     for (const r of await Promise.allSettled(tries)) console.log(r.status, r.reason?.message);
   })`;
   const live = run(code, LIVE);
-  assert.equal(live.match(/rejected .*not set up on this server/g)?.length, 3, live);
-  assert.equal(run(code, { ...LIVE, NODE_ENV: "development" }).match(/^fulfilled/gm)?.length, 3, "development still simulates");
+  assert.equal(live.match(/rejected .*not set up on this server/g)?.length, 2, live);
+  assert.equal(run(code, { ...LIVE, NODE_ENV: "development" }).match(/^fulfilled/gm)?.length, 2, "development still simulates");
 });

@@ -6,12 +6,16 @@ import { guardLegacySpend, meterLegacy } from "./billing/legacy";
 import { recordBillableSafe } from "./billing/meter";
 import { recordCost } from "./costs";
 import { one } from "./db";
-import { sendEmail } from "./email";
 import { packFor } from "./industries";
 import { getLead } from "./queries";
 import { tOne, tMany, tSql, sOne, sMany, sSql } from "./tenant";
 import { atLocalHour, fromLocalInput, localTime } from "./time";
-import { areaCodeTimezone, quietHoursOk, sendSms, toE164 } from "./twilio";
+import { sendSms } from "./comms/accounts";
+import { emailContact } from "./comms/email";
+import { assertMayContact, mayContact, optOut, recordConsent, type ConsentInput } from "./comms/gate";
+import { CALL_LANGUAGES, finishText } from "./comms/messages";
+import { parsePhone, toE164 } from "./comms/phone";
+import { localeFor } from "./locale";
 import type { Client, Lead } from "./types";
 import { startCall as vapiStartCall } from "./vapi";
 
@@ -39,17 +43,23 @@ export interface LeadInput {
   address?: string;
   website?: string;
   notes?: string;
+  /** A free note. It does not allow contact; `consent` does. */
   consent_basis?: string;
+  /** What the person agreed to, in the words they saw. */
+  consent?: ConsentInput;
 }
 
 export async function ingestLead(
   client: Client,
   input: LeadInput,
+  by = "api",
 ): Promise<{ lead: Lead; created: boolean }> {
   const { one, sql } = bindTenant(client.id);
   const email = (input.email || "").trim().toLowerCase();
-  const phone = input.phone ? toE164(input.phone) : "";
-  if (!email && !phone) throw new Error("a lead needs an email or phone number");
+  const phone = input.phone ? toE164(input.phone, client.country) : "";
+  if (!email && !phone) throw new Error(input.phone ? "that phone number is not valid; include the country code" : "a lead needs an email or phone number");
+  // A number we cannot read is kept as a note: better than losing the lead, and it is never dialled.
+  const notes = [input.notes || "", input.phone && !phone ? `Phone as typed: ${input.phone.slice(0, 60)}` : ""].filter(Boolean).join("\n");
 
   const existing = await one<Lead>(
     `SELECT * FROM leads
@@ -60,6 +70,7 @@ export async function ingestLead(
   );
   if (existing) {
     await sql(`UPDATE leads SET updated_at = now() WHERE id = $1`, [existing.id]);
+    if (input.consent) await recordConsent(client.id, existing.id, input.consent, by);
     return { lead: existing, created: false };
   }
 
@@ -78,7 +89,7 @@ export async function ingestLead(
       input.city || "",
       input.address || "",
       input.website || "",
-      input.notes || "",
+      notes,
       input.consent_basis || "",
     ],
   );
@@ -88,29 +99,14 @@ export async function ingestLead(
     [lead!.id, JSON.stringify({ source: input.source || "manual" })],
   );
 
+  if (input.consent) await recordConsent(client.id, lead!.id, input.consent, by);
+
   return { lead: lead!, created: true };
-}
-
-/**
- * Audit H4 (TCPA): quiet hours follow the recipient's local time, inferred from
- * their phone's area code and falling back to the workspace timezone. Returns
- * false (fail closed) when the local time is outside 8am–8pm or unknowable.
- */
-function recipientQuietHoursOk(lead: Lead, client: Client): boolean {
-  return quietHoursOk(areaCodeTimezone(lead.phone) || client.timezone || "");
-}
-
-/** Audit H4: no live SMS/call without recorded consent and no active opt-out. */
-function assertContactConsent(lead: Lead): void {
-  if (lead.dnc_at) throw new Error("lead is on do-not-call");
-  if (!lead.consent_basis || !lead.consent_basis.trim()) {
-    throw new Error("no consent on file — contact blocked");
-  }
 }
 
 /** Sends a text, then records its cost and charges for it, per segment. */
 async function sendChargedSms(clientId: string, to: string, body: string): Promise<void> {
-  const res = await sendSms(to, body);
+  const res = await sendSms(clientId, to, body);
   const segments = smsSegments(body);
   const mock = res.mode === "mock";
   await recordCost({ clientId, pipeline: "sms", provider: mock ? "mock" : "twilio", units: segments, costUsd: mock ? 0 : segments * SMS_USD_PER_SEGMENT });
@@ -146,25 +142,18 @@ export async function outreach(
   channel: "email" | "sms",
 ): Promise<{ channel: string; mode: string; body: string }> {
   const { sql } = bindTenant(client.id);
-  if (lead.dnc_at) throw new Error("lead is on do-not-call");
+  await assertMayContact(client, lead, channel); // before anything is written or paid for
+  if (channel === "email" && !client.postal_address?.trim()) throw new Error("Add your business address under Settings > Calls, texts and email first. Marketing email must show it.");
 
   await guardLegacySpend(client);
 
   const copy = await ai.writeOutreach(client, lead, channel);
 
   if (channel === "sms") {
-    if (!lead.phone) throw new Error("lead has no phone number");
-    assertContactConsent(lead);
-    if (!recipientQuietHoursOk(lead, client)) throw new Error("outside quiet hours (8am–8pm recipient local time)");
+    copy.body = finishText(copy.body, client);
     await sendChargedSms(client.id, lead.phone, copy.body);
   } else {
-    if (!lead.email) throw new Error("lead has no email");
-    const res = await sendEmail({
-      to: lead.email,
-      subject: copy.subject || "Quick question",
-      html: `<p>${copy.body.replace(/\n/g, "<br/>")}</p>`,
-      text: copy.body,
-    });
+    const res = await emailContact(client, lead.email, copy.subject || client.name, copy.body);
     await recordCost({
       clientId: client.id,
       pipeline: "email",
@@ -191,35 +180,40 @@ export async function outreach(
   return { channel, mode: "sent", body: copy.body };
 }
 
-export async function callQueue(client: Client, limit = 10): Promise<Lead[]> {
+export async function callQueue(client: Client, limit = 10, now = new Date()): Promise<Lead[]> {
   const { many } = bindTenant(client.id);
-  // Audit H4: only leads with recorded consent, and only those currently inside
-  // quiet hours for their own local time (fail-closed per recipient).
+  // The query narrows the list; mayContact() has the last word on each person.
   const rows = await many<Lead>(
     `SELECT l.*
        FROM leads l
       WHERE l.client_id = $1
         AND l.phone <> ''
         AND l.dnc_at IS NULL
-        AND l.consent_basis <> ''
+        AND EXISTS (SELECT 1 FROM contact_consents k WHERE k.lead_id = l.id AND k.channel = 'call' AND k.covers_ai)
+        AND NOT EXISTS (SELECT 1 FROM contact_opt_outs o WHERE o.client_id = l.client_id AND o.kind = 'phone' AND o.address = l.phone)
         AND l.status IN ('new','qualified','contacted','replied')
         AND (SELECT count(*) FROM calls c WHERE c.lead_id = l.id) < 2
         -- The second attempt waits for another day; the queue is read every few minutes.
         AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.lead_id = l.id AND c.created_at > now() - interval '20 hours')
       ORDER BY l.score DESC, l.created_at ASC
       LIMIT $2`,
-    [client.id, limit * 3],
+    [client.id, limit * 10],
   );
-  return rows.filter((l) => recipientQuietHoursOk(l, client)).slice(0, limit);
+  const out: Lead[] = [];
+  for (const l of rows) {
+    if (out.length >= limit) break;
+    if ((await mayContact(client, l, "call", { now })).ok) out.push(l);
+  }
+  return out;
 }
 
 export async function startCall(
   client: Client,
   lead: Lead,
+  now = new Date(),
 ): Promise<{ callId: string; providerCallId: string; mode: string }> {
   const { one, sql } = bindTenant(client.id);
-  assertContactConsent(lead);
-  if (!recipientQuietHoursOk(lead, client)) throw new Error("outside quiet hours (8am–8pm recipient local time)");
+  await assertMayContact(client, lead, "call", { now });
 
   await guardLegacySpend(client);
 
@@ -246,43 +240,31 @@ export async function markDnc(leadId: string, clientId: string, reason: string):
   const { sql } = bindTenant(clientId);
   // Scoped by client_id so one workspace can never DNC another's lead. The
   // UPDATE affects 0 rows for a foreign lead; skip the event in that case.
-  const updated = await sql(
+  const updated = await sql<{ phone: string; email: string }>(
     `UPDATE leads SET dnc_at = now(), status = 'dnc', notes = notes || $3
-      WHERE id = $1 AND client_id = $2`,
+      WHERE id = $1 AND client_id = $2 RETURNING phone, email`,
     [leadId, clientId, `\nDNC: ${reason}`],
   );
   if (!updated.rowCount) throw new Error("lead not found");
+  await optOut(clientId, "phone", updated.rows[0].phone, reason);
+  await optOut(clientId, "email", updated.rows[0].email, reason);
   await sql(
     `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'dnc', $2)`,
     [leadId, JSON.stringify({ reason })],
   );
 }
 
-/**
- * Audit H4: honour an inbound SMS opt-out (STOP). The webhook carries no tenant,
- * so match the number across all workspaces as system, then opt out each match
- * in its own workspace. Returns how many leads were opted out.
- */
-export async function markDncByPhone(phone: string, reason: string): Promise<number> {
-  const e164 = toE164(phone);
+/** Someone texted STOP to this workspace's number. Kept even when the number is not a lead yet. */
+export async function markDncByPhone(clientId: string, phone: string, reason: string): Promise<number> {
+  const e164 = parsePhone(phone)?.e164;
   if (!e164) return 0;
-  const matches = await systemBind.many<{ id: string; client_id: string }>(
-    `SELECT id, client_id FROM leads WHERE phone = $1 AND dnc_at IS NULL`,
-    [e164],
-  );
-  for (const m of matches) {
-    const { sql } = bindTenant(m.client_id);
-    await sql(
-      `UPDATE leads SET dnc_at = now(), status = 'dnc', notes = notes || $2
-        WHERE id = $1 AND client_id = $3`,
-      [m.id, `\nDNC: ${reason}`, m.client_id],
-    );
-    await sql(
-      `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'dnc', $2)`,
-      [m.id, JSON.stringify({ reason, source: "sms_opt_out" })],
-    );
-  }
-  return matches.length;
+  await optOut(clientId, "phone", e164, reason);
+  const { sql } = bindTenant(clientId);
+  const rows = (await sql<{ id: string }>(
+    `UPDATE leads SET dnc_at = now(), status = 'dnc', notes = notes || $3
+      WHERE client_id = $1 AND phone = $2 AND dnc_at IS NULL RETURNING id`, [clientId, e164, `\nDNC: ${reason}`])).rows;
+  for (const r of rows) await sql(`INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'dnc', $2)`, [r.id, JSON.stringify({ reason, source: "sms_opt_out" })]);
+  return rows.length;
 }
 
 export async function handleCallReport(payload: Record<string, any>): Promise<void> {
@@ -313,6 +295,7 @@ export async function handleCallReport(payload: Record<string, any>): Promise<vo
       "",
   );
 
+  // Vapi sends start and end times and no length.
   let duration = Number(callData.durationSeconds || payload.durationSeconds || 0);
   const startedAt = callData.startedAt || payload.startedAt, endedAt = callData.endedAt || payload.endedAt;
   if (!duration && startedAt && endedAt) duration = (new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 1000;
@@ -397,17 +380,18 @@ export function availableSlots(client: Pick<Client, "timezone">, count = 4, now 
 }
 
 /** How a slot is said out loud or texted: always in the workspace's time. */
-const sayTime = (at: Date, tz: string) => at.toLocaleString("en-US", { dateStyle: "full", timeStyle: "short", timeZone: tz });
+const sayTime = (at: Date, c: Client) =>
+  at.toLocaleString(c.content_language === "en" ? localeFor(c.country) : `${c.content_language}-${c.country}`, { dateStyle: "full", timeStyle: "short", timeZone: c.timezone });
 
-/** Checks DNC and TCPA quiet hours (8am–8pm in client timezone) before any SMS. */
-async function canSendSms(lead: Lead, client: Client): Promise<{ ok: boolean; reason: string }> {
-  if (lead.dnc_at) {
-    return { ok: false, reason: "lead is on do-not-call" };
-  }
-  if (!quietHoursOk(client.timezone)) {
-    return { ok: false, reason: "outside quiet hours (8am–8pm)" };
-  }
-  return { ok: true, reason: "" };
+/** A text the person is waiting for while on the phone with us. The result is read by the caller's model. */
+async function textDuringCall(client: Client, lead: Lead, body: string): Promise<string> {
+  if (!body.trim()) return "No text sent: the message was empty.";
+  const may = await mayContact(client, lead, "sms", { onCall: true });
+  if (!may.ok) return `No text sent: ${may.reason} Do not promise one.`;
+  try {
+    await sendChargedSms(client.id, lead.phone, finishText(body.slice(0, 600), client));
+    return "Text sent.";
+  } catch (e) { return `No text sent: ${(e as Error).message} Do not promise one.`; }
 }
 
 export async function handleToolCalls(payload: Record<string, any>) {
@@ -448,7 +432,7 @@ export async function handleToolCalls(payload: Record<string, any>) {
           slots.length === 0
             ? "No slots open in the next two weeks."
             : `Available: ${slots
-                .map((s) => `${sayTime(s, client.timezone)} (slot_start ${s.toISOString()})`)
+                .map((s) => `${sayTime(s, client)} (slot_start ${s.toISOString()})`)
                 .join("; ")}. Say the times as written; pass slot_start to book_slot.`;
       } else if (name === "book_slot") {
         const start = fromLocalInput(String(args.slot_start || ""), client.timezone);
@@ -464,36 +448,17 @@ export async function handleToolCalls(payload: Record<string, any>) {
           `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'appointment_booked', $2)`,
           [lead.id, JSON.stringify({ slot_at: start.toISOString(), end: end.toISOString() })],
         );
-        const confirm = `Booked for ${sayTime(start, client.timezone)}. You will get a text confirmation.`;
-        if (lead.phone) {
-          const smsCheck = await canSendSms(lead, client);
-          if (smsCheck.ok) {
-            await sendChargedSms(client.id, lead.phone, confirm);
-            result = confirm;
-          } else {
-            result = `${confirm} Text confirmation not sent: ${smsCheck.reason}.`;
-          }
-        } else {
-          result = confirm;
-        }
+        const when = sayTime(start, client);
+        const text = (CALL_LANGUAGES[client.content_language] ?? CALL_LANGUAGES.en).booked(when, client.name);
+        result = `Booked for ${when}. ${await textDuringCall(client, lead, text)}`;
       } else if (name === "send_sms_summary") {
-        if (lead.phone) {
-          const smsCheck = await canSendSms(lead, client);
-          if (smsCheck.ok) {
-            await sendChargedSms(client.id, lead.phone, String(args.message || ""));
-            result = "Text sent.";
-          } else {
-            result = `Text not sent: ${smsCheck.reason}.`;
-          }
-        } else {
-          result = "Text not sent: lead has no phone number.";
-        }
+        result = await textDuringCall(client, lead, String(args.message || ""));
       } else if (name === "transfer_to_human") {
         await sql(
           `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'escalation', $2)`,
           [lead.id, JSON.stringify({ reason: String(args.reason || "requested") })],
         );
-        result = "Transferring to the agent now.";
+        result = "The team has been told. Say that a person will ring them back.";
       } else if (name === "mark_do_not_call") {
         await markDnc(lead.id, client.id, String(args.reason || "asked on call"));
         result = "Marked do not call.";

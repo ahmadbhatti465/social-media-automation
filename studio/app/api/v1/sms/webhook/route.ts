@@ -1,61 +1,38 @@
 import crypto from "node:crypto";
 
+import { smsWebhookUrl } from "@/lib/comms/accounts";
+import { accountByNumber } from "@/lib/comms/gate";
+import { isStopKeyword } from "@/lib/comms/phone";
+import { decryptSecret } from "@/lib/crypto";
 import { markDncByPhone } from "@/lib/leads";
-import { isStopKeyword } from "@/lib/twilio";
 
 export const dynamic = "force-dynamic";
 
+const xml = (status: number) => new Response("<Response/>", { status, headers: { "Content-Type": "text/xml" } });
+
 /**
- * Twilio inbound-SMS webhook (audit H4). Honours opt-out keywords (STOP, etc.)
- * by marking every matching lead do-not-call. Requests are authenticated with
- * Twilio's X-Twilio-Signature so a third party cannot forge opt-outs or, worse,
- * spoof messages. Always replies with valid (empty) TwiML.
+ * Replies to a workspace's own Twilio number. The number that was texted says
+ * whose it is; that workspace's token must have signed the request. "Stop" opts
+ * the sender out of that workspace only. Always answers with empty TwiML.
  */
 export async function POST(req: Request) {
-  const raw = await req.text();
-  const params = new URLSearchParams(raw);
+  const params = new URLSearchParams(await req.text());
+  const account = await accountByNumber(params.get("To") || "");
+  if (!account) return xml(403);
+  if (process.env.MOCK_MODE !== "true" && !signedBy(decryptSecret(account.auth_token_enc), req, params)) return xml(403);
 
-  if (!verifyTwilioSignature(req, params)) {
-    return new Response("<Response/>", { status: 403, headers: { "Content-Type": "text/xml" } });
+  if (isStopKeyword(params.get("Body") || "")) {
+    // If saving fails, let it: an error makes Twilio log and retry, a 200 would lose the opt-out.
+    await markDncByPhone(account.client_id, params.get("From") || "", "SMS opt-out (STOP)");
   }
-
-  const from = params.get("From") || "";
-  const body = params.get("Body") || "";
-
-  if (from && isStopKeyword(body)) {
-    try {
-      await markDncByPhone(from, "SMS opt-out (STOP)");
-    } catch (e) {
-      console.error("[sms] opt-out failed", e);
-    }
-  }
-
-  return new Response("<Response/>", { status: 200, headers: { "Content-Type": "text/xml" } });
+  return xml(200);
 }
 
-/**
- * Validates Twilio's request signature: HMAC-SHA1 over the full URL followed by
- * each POST parameter name+value in alphabetical order, keyed by the auth token.
- * In mock/dev (no auth token) verification is skipped so local testing works.
- */
-function verifyTwilioSignature(req: Request, params: URLSearchParams): boolean {
-  const token = process.env.TWILIO_AUTH_TOKEN || "";
-  if (process.env.MOCK_MODE === "true" || !token) return true;
-
-  const signature = req.headers.get("x-twilio-signature") || "";
-  if (!signature) return false;
-
-  // The URL Twilio signed is the public one it posted to. Prefer APP_URL so a
-  // proxy rewriting the host/scheme cannot change what we verify against.
-  const base = (process.env.APP_URL || "").replace(/\/$/, "");
-  const url = base ? `${base}/api/v1/sms/webhook` : req.url;
-
-  const sorted = [...params.keys()].sort();
-  let data = url;
-  for (const key of sorted) data += key + params.get(key);
-
-  const expected = crypto.createHmac("sha1", token).update(Buffer.from(data, "utf-8")).digest("base64");
-  const a = Buffer.from(signature);
-  const b = Buffer.from(expected);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+/** Twilio's signature: HMAC-SHA1 over the full URL and every parameter's name and value in name order. */
+function signedBy(token: string, req: Request, params: URLSearchParams): boolean {
+  let data = smsWebhookUrl(); // the address we gave Twilio; a proxy may have changed the one we see
+  for (const key of [...params.keys()].sort()) data += key + params.get(key);
+  const expected = Buffer.from(crypto.createHmac("sha1", token).update(data, "utf8").digest("base64"));
+  const given = Buffer.from(req.headers.get("x-twilio-signature") || "");
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
 }

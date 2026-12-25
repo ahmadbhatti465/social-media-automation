@@ -8,7 +8,9 @@ import {
   startCallAction,
 } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
-import { fmtDateTime, relative, titleCase } from "@/lib/format";
+import { recordConsentAction } from "@/lib/comms/actions";
+import { consentsOf, mayContact } from "@/lib/comms/gate";
+import { fmtDate, fmtDateTime, relative, titleCase } from "@/lib/format";
 import { getLead, listAppointments, listLeadEvents, resolveClient } from "@/lib/queries";
 import { Icon, Mail, Phone } from "../../components/icons";
 
@@ -28,10 +30,15 @@ export default async function LeadDetailPage({
   const lead = await getLead(id, client.id);
   if (!lead || lead.client_id !== client.id) notFound();
 
-  const [events, appointments] = await Promise.all([
+  const [events, appointments, consents, call, sms, email] = await Promise.all([
     listLeadEvents(lead.id, client.id),
     listAppointments(client.id),
+    consentsOf(client.id, lead.id),
+    mayContact(client, lead, "call"),
+    mayContact(client, lead, "sms"),
+    mayContact(client, lead, "email"),
   ]);
+  const blocked = [["Call", call], ["Text", sms], ["Email", email]].flatMap(([label, d]) => (typeof d === "object" && !d.ok ? [{ label: String(label), reason: d.reason }] : []));
   const mine = appointments.filter((a) => a.lead_id === lead.id);
 
   return (
@@ -55,7 +62,7 @@ export default async function LeadDetailPage({
             <form action={startCallAction}>
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="id" value={lead.id} />
-              <button className="btn btn-primary" type="submit">
+              <button className="btn btn-primary" type="submit" disabled={!call.ok}>
                 <Phone />
                 Call now
               </button>
@@ -118,8 +125,8 @@ export default async function LeadDetailPage({
                 <span>{lead.city || "—"}</span>
               </div>
               <div className="list-row">
-                <span className="muted">Consent</span>
-                <span>{lead.consent_basis || "none on file"}</span>
+                <span className="muted">Note on consent</span>
+                <span>{lead.consent_basis || "—"}</span>
               </div>
               <div className="list-row">
                 <span className="muted">Last contact</span>
@@ -137,7 +144,7 @@ export default async function LeadDetailPage({
                 <input type="hidden" name="client_id" value={client.id} />
                 <input type="hidden" name="id" value={lead.id} />
                 <input type="hidden" name="channel" value="sms" />
-                <button className="btn btn-block" type="submit" disabled={!lead.phone}>
+                <button className="btn btn-block" type="submit" disabled={!sms.ok}>
                   <Icon name="message" />
                   Send SMS
                 </button>
@@ -146,7 +153,7 @@ export default async function LeadDetailPage({
                 <input type="hidden" name="client_id" value={client.id} />
                 <input type="hidden" name="id" value={lead.id} />
                 <input type="hidden" name="channel" value="email" />
-                <button className="btn btn-block" type="submit" disabled={!lead.email}>
+                <button className="btn btn-block" type="submit" disabled={!email.ok}>
                   <Mail size={14} />
                   Send email
                 </button>
@@ -156,9 +163,14 @@ export default async function LeadDetailPage({
                 <input type="hidden" name="id" value={lead.id} />
                 <input type="hidden" name="reason" value="marked in Studio" />
                 <button className="btn btn-danger btn-block" type="submit">
-                  Mark do-not-call
+                  Mark do-not-contact
                 </button>
               </form>
+              {blocked.length ? (
+                <ul className="tiny faint" style={{ margin: 0, paddingLeft: 16, lineHeight: 1.7 }}>
+                  {blocked.map((b) => <li key={b.label}><b>{b.label}:</b> {b.reason}</li>)}
+                </ul>
+              ) : null}
             </div>
           </div>
         </div>
@@ -192,6 +204,53 @@ export default async function LeadDetailPage({
               </div>
             </div>
           ) : null}
+
+          <div className="card card-pad">
+            <div className="label card-label">
+              Consent
+            </div>
+            {consents.length ? (
+              <div className="list small">
+                {consents.map((c, i) => (
+                  <div className="list-row" key={i} style={{ alignItems: "flex-start" }}>
+                    <span style={{ flex: 1 }}>
+                      <b>{{ call: "Calls", sms: "Texts", email: "Email" }[c.channel]}</b>{c.covers_ai ? " (AI calls included)" : ""} · {c.how}{c.source ? ` · ${c.source}` : ""}
+                      <br /><span className="tiny faint">“{c.wording}”</span>
+                    </span>
+                    <span className="tiny faint">{fmtDate(c.given_at, client)}</span>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="small muted">Nothing recorded. AI calls and texts stay off until you add what this person agreed to.</p>}
+            <details style={{ marginTop: 12 }}>
+              <summary className="small">Add consent</summary>
+              <form action={recordConsentAction} style={{ marginTop: 12 }}>
+                <input type="hidden" name="id" value={lead.id} />
+                <fieldset className="field" style={{ border: 0, padding: 0 }}>
+                  <legend className="label">They agreed to</legend>
+                  <label className="small"><input type="checkbox" name="channels" value="call" /> Phone calls</label>
+                  <label className="small"><input type="checkbox" name="ai_calls" value="1" /> The words mention automated or AI calls</label>
+                  <label className="small"><input type="checkbox" name="channels" value="sms" /> Text messages</label>
+                  <label className="small"><input type="checkbox" name="channels" value="email" /> Email</label>
+                </fieldset>
+                <div className="form-row">
+                  <div className="field"><label className="label" htmlFor="how">How</label>
+                    <select id="how" name="how" className="select" defaultValue="written">
+                      <option value="written">In writing or on a form</option>
+                      <option value="verbal">Verbally</option>
+                      <option value="enquiry">They contacted us</option>
+                    </select></div>
+                  <div className="field"><label className="label" htmlFor="at">When</label>
+                    <input id="at" name="at" type="date" className="input" required /></div>
+                </div>
+                <div className="field"><label className="label" htmlFor="source">Where</label>
+                  <input id="source" name="source" className="input" placeholder="Contact form on our website" maxLength={300} /></div>
+                <div className="field"><label className="label" htmlFor="wording">The exact words they agreed to</label>
+                  <textarea id="wording" name="wording" className="textarea" rows={3} minLength={10} required /></div>
+                <button className="btn" type="submit">Save consent</button>
+              </form>
+            </details>
+          </div>
 
           <div className="card card-pad">
             <div className="label card-label">

@@ -43,28 +43,3 @@ test("legacy spend: metered, and stopped by kill switch and suspension", { skip:
   await pool.query(`UPDATE clients SET status='paused' WHERE id=$1`, [clientId]);
   await assert.rejects(() => scoreLead(client, lead), /./, "a non-active workspace cannot spend");
 });
-
-test("SMS STOP opts the number out across every workspace (audit H4)", { skip: process.env.GOAL_IT !== "1" }, async () => {
-  const { signUp } = await import("../lib/auth");
-  const { ingestLead, markDncByPhone } = await import("../lib/leads");
-  const { getLead } = await import("../lib/queries");
-  const tag = Date.now().toString(36);
-  const phone = "+15125557788";
-
-  const a = await signUp({ name: "SA", email: `stop-a-${tag}@x.test`, password: "Passw0rdAAA", confirm: "Passw0rdAAA", company: "SA Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
-  const b = await signUp({ name: "SB", email: `stop-b-${tag}@x.test`, password: "Passw0rdBBB", confirm: "Passw0rdBBB", company: "SB Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
-  assert.ok(a.ok && b.ok);
-  const A = (a as any).user.client_id as string;
-  const B = (b as any).user.client_id as string;
-
-  const la = await ingestLead({ id: A } as any, { contact_name: "Pa", phone });
-  const lb = await ingestLead({ id: B } as any, { contact_name: "Pb", phone });
-
-  const n = await markDncByPhone(phone, "SMS opt-out (STOP)");
-  assert.equal(n, 2, "both tenants' leads on that number are opted out");
-  assert.ok((await getLead(la.lead.id, A))!.dnc_at !== null, "A's lead opted out");
-  assert.ok((await getLead(lb.lead.id, B))!.dnc_at !== null, "B's lead opted out");
-
-  // Idempotent: a second STOP finds nothing still to opt out.
-  assert.equal(await markDncByPhone(phone, "again"), 0, "already opted out");
-});

@@ -42,8 +42,7 @@ const PROVIDER_VARS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "RESEND_API_KEY"] 
  * it is an error rather than a pretend success (lib/providers.ts).
  */
 const FEATURES = [
-  { name: "calls", on: ["VAPI_API_KEY"], needs: ["VAPI_API_KEY", "VAPI_WEBHOOK_SECRET", "VAPI_PHONE_NUMBER_ID"] },
-  { name: "text messages", on: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER"], needs: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER"] },
+  { name: "calls", on: ["VAPI_API_KEY"], needs: ["VAPI_API_KEY", "VAPI_WEBHOOK_SECRET"] },
   { name: "publishing through Postiz", on: ["POSTIZ_API_KEY"], needs: ["POSTIZ_API_KEY", "POSTIZ_API_URL"] },
 ] as const;
 

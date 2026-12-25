@@ -22,6 +22,7 @@ test("runtime: tools, approvals, limits, resume, billing, isolation", { skip: pr
   // This test needs 3 agents; Free allows 2. Subscribe this tenant only, so no shared plan row changes.
   const { activateMockPlan } = await import("../lib/billing/subscriptions");
   await activateMockPlan(C, "starter");
+  await pool.query(`UPDATE clients SET postal_address='1 Main St, Austin' WHERE id=$1`, [C]); // outreach email must show one
 
   const agentId = await createAgent(C, U, { name: "Mailer", tool_allowlist: ["current_time", "send_email"], outcome_tools: ["send_email"], autonomy: "manual", max_steps: 20 }, "email-outreach");
   const mail = { to: ["lead@example.com"], subject: "Hello", body: "Hi there" };

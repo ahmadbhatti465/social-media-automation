@@ -32,6 +32,9 @@ export async function exportWorkspace(clientId: string): Promise<Record<string, 
     // Audit M6: the legacy real-estate pipelines hold most of a workspace's
     // personal data; a complete (GDPR) export must include them.
     leads: await q(db, `SELECT * FROM leads WHERE client_id=$1 ORDER BY created_at`),
+    contact_consents: await q(db, `SELECT * FROM contact_consents WHERE client_id=$1 ORDER BY given_at`),
+    contact_opt_outs: await q(db, `SELECT * FROM contact_opt_outs WHERE client_id=$1`),
+    phone_accounts: await q(db, `SELECT account_sid, phone_number, handoff_number, created_at FROM phone_accounts WHERE client_id=$1`),
     lead_events: await q(db, `SELECT e.* FROM lead_events e JOIN leads l ON l.id=e.lead_id WHERE l.client_id=$1`),
     appointments: await q(db, `SELECT a.* FROM appointments a JOIN leads l ON l.id=a.lead_id WHERE l.client_id=$1`),
     calls: await q(db, `SELECT c.* FROM calls c JOIN leads l ON l.id=c.lead_id WHERE l.client_id=$1`),

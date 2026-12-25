@@ -8,6 +8,10 @@ export interface EmailInput {
   subject: string;
   html: string;
   text?: string;
+  /** Shown as the sender; the address stays ours so the mail passes the domain checks. */
+  fromName?: string;
+  replyTo?: string;
+  headers?: Record<string, string>;
 }
 
 export async function sendEmail(input: EmailInput): Promise<{ id: string; mode: "mock" | "live" }> {
@@ -24,11 +28,13 @@ export async function sendEmail(input: EmailInput): Promise<{ id: string; mode: 
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from: FROM,
+      from: input.fromName ? `"${input.fromName.replace(/["\\\r\n<>]/g, " ").trim()}" <${/<([^>]+)>/.exec(FROM)?.[1] ?? FROM}>` : FROM,
       to,
       subject: input.subject,
       html: input.html,
       text: input.text,
+      reply_to: input.replyTo,
+      headers: input.headers,
     }),
   });
   if (!res.ok) throw new Error(`Resend failed: ${res.status} ${await res.text()}`);
