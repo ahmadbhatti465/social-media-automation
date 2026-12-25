@@ -62,7 +62,7 @@ Write-Host "[5/5] Done" -ForegroundColor Green
 Write-Host @"
 
   Studio   http://localhost:3000
-  n8n      http://localhost:5678   (docker compose up -d n8n n8n-worker)
+  n8n      http://localhost:5678   (docker compose up -d n8n n8n-worker n8n-task-runner)
 
   Start the app:  cd studio; npm run dev
 "@ -ForegroundColor Cyan

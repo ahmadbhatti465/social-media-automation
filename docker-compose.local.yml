@@ -1,0 +1,60 @@
+# Local, mock-mode run of the full stack. NOT for production.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+#
+# Why this exists: the production image refuses to start with MOCK_MODE=true, an
+# http:// APP_URL or missing provider keys (studio/lib/env.ts). That guard is
+# intentional, so instead of relaxing it this file runs Studio with `next dev`.
+#
+# Studio is published on STUDIO_PORT (default 3001).
+
+x-local-env: &local-env
+  NODE_ENV: development
+  MOCK_MODE: "true"
+  APP_URL: http://localhost:${STUDIO_PORT:-3001}
+
+services:
+  # One-shot: applies db/schema.sql + db/migrations, then exits. Never drops data.
+  migrate:
+    build:
+      context: ./studio
+      target: builder
+    image: rea-studio-local
+    command: ["node", "scripts/migrate.mjs"]
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL: postgres://${POSTGRES_USER:-n8n}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-n8n}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  studio:
+    # The bundled ffmpeg-static has no drawtext filter, so video rendering needs
+    # Debian's ffmpeg and fonts, the same packages the production stage installs.
+    build: !override
+      context: ./studio
+      additional_contexts:
+        studio-builder: service:migrate
+      dockerfile_inline: |
+        FROM studio-builder
+        RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core ca-certificates
+    image: rea-studio-local-web
+    command: ["npx", "next", "dev", "-H", "0.0.0.0", "-p", "3000"]
+    environment:
+      <<: *local-env
+      FFMPEG_PATH: /usr/bin/ffmpeg
+    ports: !override
+      - "127.0.0.1:${STUDIO_PORT:-3001}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    # `next dev` runs Studio as root here, so the folders it creates in the media
+    # volume are root-owned. The production image runs both as `node`.
+    user: root
+    environment:
+      <<: *local-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully

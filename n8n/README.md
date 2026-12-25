@@ -8,7 +8,7 @@ retries them; every business decision is made by the Studio API.
 First start the stack, then import every file:
 
 ```powershell
-docker compose up -d n8n n8n-worker
+docker compose up -d n8n n8n-worker n8n-task-runner
 docker compose exec n8n n8n import:workflow --separate --input=/workflows
 ```
 

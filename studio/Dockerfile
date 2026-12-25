@@ -20,6 +20,9 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/prompts ./prompts
+# Same non-root user as the worker, so both can write to the shared media volume.
+RUN mkdir -p media .next/cache && chown node:node media .next/cache
+USER node
 EXPOSE 3000
 CMD ["node", "server.js"]
 
@@ -28,8 +31,9 @@ FROM node:22-bookworm-slim AS worker
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app ./
+RUN mkdir -p media && chown node:node media
 # Audit L4: drop privileges — the worker runs untrusted agent output and should
 # never be root. The node image ships a non-root `node` user; it only needs to
-# read /app (world-readable) and write to /tmp (render scratch).
+# read /app (world-readable) and write to /app/media and /tmp (render scratch).
 USER node
 CMD ["npx", "tsx", "worker/index.ts"]

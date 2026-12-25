@@ -104,6 +104,8 @@ services:
     command: worker --concurrency=2
     environment:
       <<: *n8n-env
+      # The task broker listens on localhost only by default; the runner is another container.
+      N8N_RUNNERS_BROKER_LISTEN_ADDRESS: 0.0.0.0
     volumes:
       - n8ndata:/home/node/.n8n
       - media:/media:ro
@@ -111,19 +113,35 @@ services:
       n8n:
         condition: service_healthy
 
-  # Production: external task runner isolates execution from the n8n main process.
-  # Runs `n8n task-runner` with N8N_RUNNERS_MODE=external on the main instance.
+  # Runs Code nodes outside the n8n process. Executions happen on n8n-worker, so the
+  # runner connects to that worker's broker; every extra worker needs its own runner.
+  # The image version must match n8n. It gets no database or API credentials.
   n8n-task-runner:
-    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-2.50.6}
+    image: n8nio/runners:${N8N_VERSION:-2.50.6}
     restart: unless-stopped
-    command: task-runner
     environment:
-      <<: *n8n-env
+      N8N_RUNNERS_TASK_BROKER_URI: http://n8n-worker:5679
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:-replace-me}
+      GENERIC_TIMEZONE: ${TZ:-America/Chicago}
     depends_on:
-      n8n:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      n8n-worker:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5680/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # One-shot: Studio and the worker run as `node` (uid 1000). Volumes created before
+  # that, or restored from a backup, hold root-owned files that they cannot write to.
+  media-init:
+    image: redis:7-alpine
+    restart: "no"
+    user: root
+    entrypoint: ["sh", "-c", "find /app/media ! -user 1000 -exec chown -h 1000:1000 {} +"]
+    volumes:
+      - media:/app/media
 
   studio:
     build:
@@ -198,7 +216,9 @@ services:
       APPROVAL_TTL_HOURS: ${APPROVAL_TTL_HOURS:-48}
       PUBLIC_API_RATE_PER_MIN: ${PUBLIC_API_RATE_PER_MIN:-120}
       WEBHOOK_INTERVAL_MS: ${WEBHOOK_INTERVAL_MS:-10000}
-      LEGACY_API_KEY_ENABLED: ${LEGACY_API_KEY_ENABLED:-false}
+      # The n8n workflows authenticate with the shared STUDIO_API_KEY. Set this to false
+      # only after moving them to per-workspace keys.
+      LEGACY_API_KEY_ENABLED: ${LEGACY_API_KEY_ENABLED:-true}
       # Monitoring
       APP_RELEASE: ${APP_RELEASE:-}
       ERROR_RETENTION_DAYS: ${ERROR_RETENTION_DAYS:-30}
@@ -211,6 +231,8 @@ services:
     volumes:
       - media:/app/media
     depends_on:
+      media-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -237,6 +259,8 @@ services:
     volumes:
       - media:/app/media
     depends_on:
+      media-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
