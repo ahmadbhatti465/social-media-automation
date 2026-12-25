@@ -4,9 +4,10 @@ import { one } from "./db";
 import type { Client } from "./types";
 
 /**
- * Resolves the tenant for an API call. n8n passes `?client=<slug>`; the
- * single-client install falls back to DEFAULT_CLIENT_SLUG, then the first
- * active client.
+ * Resolves the tenant for an API call. A workspace key names its own workspace;
+ * a call with the shared key must name one (`?client=<slug>` or `client` in the
+ * body). There is no default: guessing would run one customer's work, and bill
+ * it, in another customer's workspace.
  */
 export async function clientFor(
   req: Request,
@@ -22,23 +23,11 @@ export async function clientFor(
   }
 
   const url = new URL(req.url);
-  const slug = (
-    explicit ||
-    url.searchParams.get("client") ||
-    process.env.DEFAULT_CLIENT_SLUG ||
-    ""
-  ).trim();
-
-  if (slug) {
-    const found = await one<Client>(`SELECT * FROM clients WHERE slug = $1`, [slug]);
-    if (found) return assertActive(found);
-  }
-
-  const first = await one<Client>(
-    `SELECT * FROM clients WHERE status = 'active' ORDER BY created_at ASC LIMIT 1`,
-  );
-  if (!first) throw new Error("no client configured — run the seed");
-  return first;
+  const slug = (explicit || url.searchParams.get("client") || "").trim();
+  if (!slug) throw new Error("no workspace named — pass ?client=<slug> or use a workspace API key");
+  const found = await one<Client>(`SELECT * FROM clients WHERE slug = $1`, [slug]);
+  if (!found) throw new Error("workspace not found");
+  return assertActive(found);
 }
 
 /**

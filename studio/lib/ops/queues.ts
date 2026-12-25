@@ -1,6 +1,7 @@
 import { Queue } from "bullmq";
 
 import { ORCH_QUEUE, PUBLISH_QUEUE, redisConnection } from "../goals/queue";
+import { SCHEDULE_QUEUE } from "../automation/queue";
 import { RUN_QUEUE } from "../runtime/queue";
 import { scrub } from "./scrub";
 
@@ -9,6 +10,7 @@ export const QUEUES = [
   { name: RUN_QUEUE, label: "Agent runs", note: "One job advances one run by one step. Retrying only helps if the run is still open; a run marked failed stays failed." },
   { name: ORCH_QUEUE, label: "Campaign goals", note: "Moves campaign goals through research, drafting and monitoring." },
   { name: PUBLISH_QUEUE, label: "Publishing", note: "Publishes approved posts. A post is claimed in the database first, so a retry cannot publish it twice." },
+  { name: SCHEDULE_QUEUE, label: "Automation", note: "Scheduled work per workspace. A run is never repeated; a failure is listed under Errors and on the workspace's Automation page." },
 ] as const;
 
 const g = globalThis as { __opsQueues?: Map<string, Queue> };
@@ -55,7 +57,7 @@ async function view(def: (typeof QUEUES)[number]): Promise<QueueView> {
     oldestWaitingMs: waiting[0] ? Date.now() - (waiting[0].timestamp + (waiting[0].opts?.delay ?? 0)) : null,
     failed: failed.filter(Boolean).map((j) => ({
       id: String(j.id), reason: scrub(j.failedReason ?? "", 300), attempts: j.attemptsMade, failedAt: j.finishedOn ? new Date(j.finishedOn).toISOString() : null,
-      clientId: String(j.data?.clientId ?? ""), target: String(j.data?.runId ?? j.data?.goalId ?? j.data?.postId ?? ""),
+      clientId: String(j.data?.clientId ?? ""), target: String(j.data?.runId ?? j.data?.goalId ?? j.data?.postId ?? j.data?.task ?? ""),
     })),
   };
 }

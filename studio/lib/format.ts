@@ -20,13 +20,14 @@ export function pct(value: number | null | undefined): string {
   return `${Math.round(value)}%`;
 }
 
-export function fmtDate(value: string | Date | null | undefined): string {
+/** `tz` is the workspace's time zone; without it the server's own is used. */
+export function fmtDate(value: string | Date | null | undefined, tz?: string): string {
   if (!value) return "—";
   const d = typeof value === "string" ? new Date(value) : value;
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz });
 }
 
-export function fmtDateTime(value: string | Date | null | undefined): string {
+export function fmtDateTime(value: string | Date | null | undefined, tz?: string): string {
   if (!value) return "—";
   const d = typeof value === "string" ? new Date(value) : value;
   return d.toLocaleString("en-US", {
@@ -35,13 +36,14 @@ export function fmtDateTime(value: string | Date | null | undefined): string {
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    timeZone: tz,
   });
 }
 
-export function fmtTime(value: string | Date | null | undefined): string {
+export function fmtTime(value: string | Date | null | undefined, tz?: string): string {
   if (!value) return "—";
   const d = typeof value === "string" ? new Date(value) : value;
-  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz });
 }
 
 export function relative(value: string | Date | null | undefined): string {

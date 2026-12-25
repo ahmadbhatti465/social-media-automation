@@ -1,6 +1,10 @@
 /** Long-running agent worker: `npm run worker`. HTTP never runs agent steps; it only enqueues. */
 import { UnrecoverableError, Worker, type Job } from "bullmq";
+import { enqueueScheduled, SCHEDULE_QUEUE } from "../lib/automation/queue";
+import { isTask } from "../lib/automation/schedule";
+import { dueRuns, runScheduled } from "../lib/automation/service";
 import { reportUsage } from "../lib/billing/report";
+import { validateEnv } from "../lib/env";
 import { advanceRun, failRun, sweepStrandedRuns } from "../lib/runtime/engine";
 import { deliverDue } from "../lib/webhooks/service";
 import { sweepApprovals } from "../lib/runtime/approvals";
@@ -12,7 +16,7 @@ import { captureError, pruneErrors } from "../lib/ops/errors";
 import { startOps, stopOps } from "../lib/ops/start";
 import { withRemoteTrace, withSpan } from "../lib/ops/trace";
 
-interface JobData { clientId: string; goalId?: string; postId?: string; runId?: string; trace?: Record<string, string> }
+interface JobData { clientId: string; goalId?: string; postId?: string; runId?: string; task?: string; slot?: string; trace?: Record<string, string> }
 
 /** Runs a job inside the trace that enqueued it. */
 const traced = (queue: string, fn: (job: Job<JobData>) => Promise<unknown>) => (job: Job<JobData>) =>
@@ -23,6 +27,7 @@ const traced = (queue: string, fn: (job: Job<JobData>) => Promise<unknown>) => (
 
 async function main() {
   await startOps("studio-worker");
+  validateEnv(); // the worker sends, publishes and calls, so it needs the same settings as the web app
   const connection = redisConnection();
 
   const orch = new Worker<JobData>(
@@ -70,6 +75,15 @@ async function main() {
     }),
     { connection, concurrency: Number(process.env.RUN_CONCURRENCY ?? 4) },
   );
+  // Scheduled work (lib/automation). Few at a time: a run can render video or write a dozen drafts.
+  const schedules = new Worker<JobData>(
+    SCHEDULE_QUEUE,
+    traced(SCHEDULE_QUEUE, async (job) => {
+      const { clientId, task, slot } = job.data;
+      if (task && slot && isTask(task)) await runScheduled({ clientId, task, slot: new Date(slot) });
+    }),
+    { connection, concurrency: Number(process.env.SCHEDULE_CONCURRENCY ?? 2) },
+  );
   const exhausted = (job: Job<JobData>, err: Error) => job.attemptsMade >= (job.opts.attempts ?? 1) || err instanceof UnrecoverableError;
   runs.on("failed", (job, err) => {
     // Only a job that has exhausted its retries fails the run; earlier attempts are retried by BullMQ.
@@ -79,12 +93,12 @@ async function main() {
     }
   });
 
-  for (const w of [orch, pub, runs]) {
+  for (const w of [orch, pub, runs, schedules]) {
     w.on("failed", (job, err) => {
       console.error(`[worker:${w.name}] job ${job?.id} failed (attempt ${job?.attemptsMade}): ${err.message}`);
       // Retried attempts are expected noise; record the failure that nobody will retry.
       if (!job || exhausted(job, err)) {
-        void captureError(err, { source: "worker", location: w.name, clientId: job?.data.clientId, extra: { job_id: job?.id, run_id: job?.data.runId, goal_id: job?.data.goalId, post_id: job?.data.postId } });
+        void captureError(err, { source: "worker", location: w.name, clientId: job?.data.clientId, extra: { job_id: job?.id, run_id: job?.data.runId, goal_id: job?.data.goalId, post_id: job?.data.postId, task: job?.data.task } });
       }
     });
     w.on("error", (err) => { console.error(`[worker:${w.name}] ${err.message}`); void captureError(err, { source: "worker", location: `${w.name} connection` }); });
@@ -102,6 +116,9 @@ async function main() {
     }, ms);
   };
   const timers = [
+    every("schedules", Number(process.env.SCHEDULE_INTERVAL_MS ?? 30_000), async () => {
+      for (const r of await dueRuns()) await enqueueScheduled(r.clientId, r.task, r.slot);
+    }),
     every("approvals", 60_000, async () => { await sweepApprovals(); }),
     every("webhooks", Number(process.env.WEBHOOK_INTERVAL_MS ?? 10_000), async () => {
       const r = await deliverDue();
@@ -126,7 +143,7 @@ async function main() {
     if (stopping) return;
     stopping = true;
     timers.forEach(clearInterval);
-    await Promise.all([orch.close(), pub.close(), runs.close()]);
+    await Promise.all([orch.close(), pub.close(), runs.close(), schedules.close()]);
     await stopOps();
     process.exit(0);
   };

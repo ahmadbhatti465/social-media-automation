@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Funnel } from "./components/funnel";
 import { StatCard } from "./components/stat-card";
 import { requireUser } from "@/lib/auth";
+import { timeOfDay } from "@/lib/time";
 import { fmtDateTime, money, relative, titleCase } from "@/lib/format";
 import {
   analytics,
@@ -50,7 +51,7 @@ export default async function DashboardPage() {
     <>
       <div className="page-head animate-in delay-75">
         <div>
-          <h1>Good {timeOfDay()}, {user.name?.split(" ")[0] || "there"}</h1>
+          <h1>Good {timeOfDay(new Date(), client.timezone)}, {user.name?.split(" ")[0] || "there"}</h1>
           <p>The system did this much this week. Here is what needs your attention.</p>
         </div>
         <div className="actions">
@@ -102,13 +103,6 @@ export default async function DashboardPage() {
       </div>
     </>
   );
-}
-
-function timeOfDay() {
-  const h = new Date().getHours();
-  if (h < 12) return "morning";
-  if (h < 18) return "afternoon";
-  return "evening";
 }
 
 function NeedsYouCard({ pending, hotLeads, recent }: { pending: number; hotLeads: any[]; recent: any[] }) {

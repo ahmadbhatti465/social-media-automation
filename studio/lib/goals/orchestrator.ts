@@ -12,6 +12,7 @@ import { goalCost } from "./cost";
 import { retrieve } from "../memory";
 import { getConnection } from "../platforms/connections";
 import { engageComments } from "./engage";
+import { postTime } from "./timing";
 
 export interface GoalRow {
   id: string; client_id: string; objective: string; audience: string; platforms: string[];
@@ -120,6 +121,7 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
       case "GENERATING_ASSETS": {
         const mem = await brandContext(clientId);
         const bp = goal.blueprint as Blueprint;
+        const tz = await withTenant(clientId, async (db) => (await db.query<{ timezone: string }>(`SELECT timezone FROM clients WHERE id=$1`, [clientId])).rows[0].timezone);
         // Resume-safe: skip blueprint posts that already have a draft (by rationale+hook).
         const existing = await withTenant(clientId, async (db) => (await db.query<{ hook: string; platform: string }>(`SELECT hook, platform FROM campaign_posts WHERE goal_id=$1`, [goalId])).rows);
         const seen = new Set(existing.map((e) => `${e.platform}|${e.hook}`));
@@ -149,7 +151,7 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
             const v = await callTool(ctx("creator"), "generate_social_visual", { prompt: draft.mediaPrompt || bpPost.hook, postId }).catch(() => null);
             media = v?.mediaUrl ?? "";
           }
-          const at = new Date(Math.max(Date.now() + 2 * 60_000, goal.starts_at.getTime() + bpPost.dayOffset * 864e5 + bpPost.hour * 36e5));
+          const at = new Date(Math.max(Date.now() + 2 * 60_000, postTime(goal.starts_at, tz, bp.posts, bpPost).getTime()));
           await withTenant(clientId, (db) => db.query(
             `INSERT INTO campaign_posts (id, goal_id, client_id, platform, hook, body, media_prompt, media_url, rationale, scheduled_at, risk_tier, critic_json)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'HIGH',$11)`,

@@ -51,7 +51,12 @@ export async function nameWorkspace(clientId: string, userId: string, i: { name:
   if (name.length < 2 || name.length > 80) throw new Error("Use a name of 2 to 80 characters.");
   if (i.company.length > 120) throw new Error("That company name is too long.");
   try { new Intl.DateTimeFormat("en", { timeZone: i.timezone }); } catch { throw new Error("Pick a valid time zone."); }
-  await withTenant(clientId, (db) => db.query(`UPDATE clients SET name=$2, brokerage=$3, timezone=$4 WHERE id=$1`, [clientId, name, i.company.trim(), i.timezone]));
+  await withTenant(clientId, async (db) => {
+    const before = (await db.query<{ timezone: string }>(`SELECT timezone FROM clients WHERE id=$1 FOR UPDATE`, [clientId])).rows[0]?.timezone;
+    await db.query(`UPDATE clients SET name=$2, brokerage=$3, timezone=$4 WHERE id=$1`, [clientId, name, i.company.trim(), i.timezone]);
+    // The scheduler works the next runs out again (lib/automation/service.ts).
+    if (before !== i.timezone) await db.query(`UPDATE workspace_schedules SET next_run_at=NULL WHERE client_id=$1 AND enabled`, [clientId]);
+  });
   await mark(clientId, "workspace_at");
   await audit({ clientId, actor: { type: "user", id: userId }, action: "workspace.rename", meta: { name } });
 }

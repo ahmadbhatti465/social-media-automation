@@ -1,5 +1,6 @@
 import { sendEmail } from "./email";
 import { duration, money } from "./format";
+import { many } from "./db";
 import { weeklyReport } from "./queries";
 import type { Client, WeeklyReport } from "./types";
 
@@ -38,6 +39,12 @@ export function weeklyEmailHtml(client: Client, r: WeeklyReport): string {
     ${client.brokerage} · Lic. ${client.license_no} · Equal Housing Opportunity
   </p>
 </div>`;
+}
+
+/** A workspace's report goes to its own owners. */
+export async function reportRecipients(clientId: string): Promise<string[]> {
+  const team = await many<{ email: string }>(`SELECT email FROM users WHERE client_id = $1 AND role IN ('owner','client')`, [clientId]);
+  return team.map((u) => u.email);
 }
 
 export async function sendWeeklyReport(

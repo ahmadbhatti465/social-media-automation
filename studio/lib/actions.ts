@@ -21,6 +21,8 @@ import * as competitors from "./competitors";
 import * as content from "./content";
 import { sql } from "./db";
 import { tSql } from "./tenant";
+import { resetScheduleTimes } from "./automation/service";
+import { fromLocalInput, isTimeZone } from "./time";
 import { sendEmail } from "./email";
 import { shouldOnboard } from "./onboarding";
 import * as leads from "./leads";
@@ -148,7 +150,7 @@ export async function updateContentAction(fd: FormData): Promise<void> {
         bio_line: str(fd, "bio_line"),
         hashtags: tags.length ? { default: tags, instagram: tags } : undefined,
         per_platform_tags: perPlatform,
-        scheduled_at: scheduled ? new Date(scheduled).toISOString() : null,
+        scheduled_at: fromLocalInput(scheduled, client.timezone)?.toISOString() ?? null,
       },
       userId,
     );
@@ -262,8 +264,11 @@ export async function generateKitAction(fd: FormData): Promise<void> {
 // ── settings + ops ─────────────────────────────────────────────────────────
 export async function saveSettingsAction(fd: FormData): Promise<void> {
   const { userId, client } = await ctx(fd, "admin");
+  const timezone = str(fd, "timezone") || client.timezone;
+  if (!isTimeZone(timezone)) errRedirect("/settings", new Error("Choose a time zone from the list."));
   await audit({ clientId: client.id, actor: { type: "user", id: userId }, action: "settings.update" });
   const brand = {
+    ...client.brand_json, // keep what this form does not show, such as the workspace's call assistant
     voice: str(fd, "voice"),
     city: str(fd, "city"),
     neighborhoods: str(fd, "neighborhoods")
@@ -289,11 +294,13 @@ export async function saveSettingsAction(fd: FormData): Promise<void> {
       str(fd, "price_range"),
       str(fd, "brokerage"),
       str(fd, "license_no"),
-      str(fd, "timezone") || client.timezone,
+      timezone,
       JSON.stringify(brand),
       num(fd, "monthly_cost_cap_usd") || client.monthly_cost_cap_usd,
     ],
   );
+
+  if (timezone !== client.timezone) await resetScheduleTimes(client.id);
 
   const platforms = fd.getAll("platforms").map(String);
   for (const platform of platforms) {

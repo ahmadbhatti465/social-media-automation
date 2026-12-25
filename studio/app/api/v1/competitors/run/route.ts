@@ -6,7 +6,7 @@ import { runDaily } from "@/lib/competitors";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-/** Daily job, called by n8n: sync competitors → rank → analyse → draft ideas. */
+/** Runs the competitor job now (the worker runs it daily): sync competitors → rank → analyse → draft ideas. */
 export async function POST(req: Request) {
   const denied = await checkApiAuth(req, "write");
   if (denied) return denied;

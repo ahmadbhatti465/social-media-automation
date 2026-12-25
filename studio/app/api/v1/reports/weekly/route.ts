@@ -1,9 +1,8 @@
 import { json, readJson } from "@/lib/api-auth";
 import { checkApiAuth } from "@/lib/api-tenant";
 import { apiError, clientFor } from "@/lib/api-route";
-import { many } from "@/lib/db";
 import { weeklyReport } from "@/lib/queries";
-import { sendWeeklyReport } from "@/lib/reports";
+import { reportRecipients, sendWeeklyReport } from "@/lib/reports";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +18,7 @@ export async function GET(req: Request) {
   }
 }
 
-/** Sends the weekly email. Recipients: body.to → REPORT_TO → client's team. */
+/** Sends the weekly email. Recipients: body.to → the workspace's owners → REPORT_TO. */
 export async function POST(req: Request) {
   const denied = await checkApiAuth(req, "write");
   if (denied) return denied;
@@ -28,15 +27,9 @@ export async function POST(req: Request) {
     const client = await clientFor(req, body.client || null);
 
     let to = (body.to || []).filter(Boolean);
+    if (!to.length) to = await reportRecipients(client.id);
     if (!to.length && process.env.REPORT_TO) {
       to = process.env.REPORT_TO.split(",").map((s) => s.trim()).filter(Boolean);
-    }
-    if (!to.length) {
-      const team = await many<{ email: string }>(
-        `SELECT email FROM users WHERE client_id = $1 AND role IN ('owner','client')`,
-        [client.id],
-      );
-      to = team.map((u) => u.email);
     }
     if (!to.length && process.env.DEV_LOGIN_EMAIL) to = [process.env.DEV_LOGIN_EMAIL];
     if (!to.length) throw new Error("no report recipients configured");

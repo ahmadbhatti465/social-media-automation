@@ -5,7 +5,7 @@ import { withTenant } from "@/lib/tenant";
 import { requireUser } from "@/lib/auth";
 import { resolveClient } from "@/lib/queries";
 import { getGoal, goalCostUsd, goalPosts } from "@/lib/goals/queries";
-import { fmtTime, titleCase } from "@/lib/format";
+import { fmtDateTime, titleCase } from "@/lib/format";
 import { Icon } from "../../components/icons";
 import { statusBadge } from "../status-badge";
 import { AgentStream } from "./stream";
@@ -50,7 +50,7 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
             return (
               <article key={p.id} className="card card-pad stack">
                 <div className="row" style={{ justifyContent: "space-between" }}>
-                  <strong>{titleCase(p.platform)} · {p.scheduled_at ? fmtTime(new Date(p.scheduled_at)) : "unscheduled"}</strong>
+                  <strong>{titleCase(p.platform)} · {p.scheduled_at ? fmtDateTime(p.scheduled_at, client.timezone) : "unscheduled"}</strong>
                   <span>
                     <span className="badge badge-warn">High risk</span>{" "}
                     <span className={`badge ${p.approval_status === "approved" ? "badge-ok" : p.approval_status === "rejected" ? "badge-danger" : "badge-outline"}`}>{p.approval_status}</span>{" "}

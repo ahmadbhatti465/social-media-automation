@@ -1,12 +1,15 @@
 import type { QueryResultRow } from "pg";
 
 import * as ai from "./ai";
+import { CALL_USD_PER_MINUTE, callMinutes, SMS_USD_PER_SEGMENT, smsSegments } from "./billing/comms";
 import { guardLegacySpend, meterLegacy } from "./billing/legacy";
+import { recordBillableSafe } from "./billing/meter";
 import { recordCost } from "./costs";
 import { one } from "./db";
 import { sendEmail } from "./email";
 import { getLead } from "./queries";
 import { tOne, tMany, tSql, sOne, sMany, sSql } from "./tenant";
+import { atLocalHour, fromLocalInput, localTime } from "./time";
 import { areaCodeTimezone, quietHoursOk, sendSms, toE164 } from "./twilio";
 import type { Client, Lead } from "./types";
 import { startCall as vapiStartCall } from "./vapi";
@@ -104,6 +107,15 @@ function assertContactConsent(lead: Lead): void {
   }
 }
 
+/** Sends a text, then records its cost and charges for it, per segment. */
+async function sendChargedSms(clientId: string, to: string, body: string): Promise<void> {
+  const res = await sendSms(to, body);
+  const segments = smsSegments(body);
+  const mock = res.mode === "mock";
+  await recordCost({ clientId, pipeline: "sms", provider: mock ? "mock" : "twilio", units: segments, costUsd: mock ? 0 : segments * SMS_USD_PER_SEGMENT });
+  await recordBillableSafe({ clientId, kind: "usage.sms_segment", quantity: segments, ref: res.sid, idempotencyKey: `usage:sms:${res.sid}` });
+}
+
 export async function scoreLead(client: Client, lead: Lead): Promise<Lead> {
   const { one } = bindTenant(client.id);
   await guardLegacySpend(client);
@@ -143,14 +155,7 @@ export async function outreach(
     if (!lead.phone) throw new Error("lead has no phone number");
     assertContactConsent(lead);
     if (!recipientQuietHoursOk(lead, client)) throw new Error("outside quiet hours (8am–8pm recipient local time)");
-    const res = await sendSms(lead.phone, copy.body);
-    await recordCost({
-      clientId: client.id,
-      pipeline: "sms",
-      provider: res.mode === "mock" ? "mock" : "twilio",
-      units: 1,
-      costUsd: res.mode === "mock" ? 0 : 0.0079,
-    });
+    await sendChargedSms(client.id, lead.phone, copy.body);
   } else {
     if (!lead.email) throw new Error("lead has no email");
     const res = await sendEmail({
@@ -181,7 +186,7 @@ export async function outreach(
     ],
   );
 
-  await meterLegacy(client.id, `outreach_${channel}`, lead.id);
+  if (channel === "email") await meterLegacy(client.id, "outreach_email", lead.id); // a text is charged per segment
   return { channel, mode: "sent", body: copy.body };
 }
 
@@ -198,6 +203,8 @@ export async function callQueue(client: Client, limit = 10): Promise<Lead[]> {
         AND l.consent_basis <> ''
         AND l.status IN ('new','qualified','contacted','replied')
         AND (SELECT count(*) FROM calls c WHERE c.lead_id = l.id) < 2
+        -- The second attempt waits for another day; the queue is read every few minutes.
+        AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.lead_id = l.id AND c.created_at > now() - interval '20 hours')
       ORDER BY l.score DESC, l.created_at ASC
       LIMIT $2`,
     [client.id, limit * 3],
@@ -230,14 +237,7 @@ export async function startCall(
     `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'call_started', $2)`,
     [lead.id, JSON.stringify({ provider_call_id: result.providerCallId, mode: result.mode })],
   );
-  await recordCost({
-    clientId: client.id,
-    pipeline: "voice_call",
-    provider: result.mode === "mock" ? "mock" : "vapi",
-    units: 1,
-    costUsd: 0,
-  });
-  await meterLegacy(client.id, "ai_call", lead.id);
+  // Cost and credits are recorded per minute when the call report arrives (handleCallReport).
   return { callId: call!.id, providerCallId: result.providerCallId, mode: result.mode };
 }
 
@@ -313,14 +313,9 @@ export async function handleCallReport(payload: Record<string, any>): Promise<vo
   );
 
   let duration = Number(callData.durationSeconds || payload.durationSeconds || 0);
-  if (!duration && callData.startedAt && callData.endedAt) {
-    duration = Math.max(
-      0,
-      Math.round(
-        (new Date(callData.endedAt).getTime() - new Date(callData.startedAt).getTime()) / 1000,
-      ),
-    );
-  }
+  const startedAt = callData.startedAt || payload.startedAt, endedAt = callData.endedAt || payload.endedAt;
+  if (!duration && startedAt && endedAt) duration = (new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 1000;
+  duration = Number.isFinite(duration) ? Math.max(0, Math.round(duration)) : 0;
 
   let finalSummary = summary;
   let finalOutcome = outcome;
@@ -330,7 +325,9 @@ export async function handleCallReport(payload: Record<string, any>): Promise<vo
     finalOutcome = finalOutcome || enriched.outcome;
   }
 
-  const voiceCost = Math.round(((duration / 60) * 0.12 + Number.EPSILON) * 10000) / 10000;
+  // The provider's own figure when it sends one; it covers the model, voice and phone line.
+  const reported = Number(payload.cost ?? callData.cost);
+  const voiceCost = Math.round((reported > 0 ? reported : (duration / 60) * CALL_USD_PER_MINUTE) * 10000) / 10000;
 
   await sql(
     `UPDATE calls
@@ -367,33 +364,39 @@ export async function handleCallReport(payload: Record<string, any>): Promise<vo
     ],
   );
 
-  await recordCost({
-    clientId: call.client_id,
-    pipeline: "voice_call",
-    provider: "vapi",
-    units: Math.ceil(duration / 60),
-    costUsd: voiceCost,
-    meta: { provider_call_id: providerId },
-  });
+  const minutes = callMinutes(duration);
+  if (!minutes) return;
+  // Providers repeat webhooks. The charge has a key per call; the cost row is written by the first report only.
+  await recordBillableSafe({ clientId: call.client_id, kind: "usage.call_minute", quantity: minutes, ref: call.id, idempotencyKey: `usage:call:${call.id}` });
+  const first = await sql(`UPDATE calls SET reported_at = now() WHERE id = $1 AND reported_at IS NULL`, [call.id]);
+  if (first.rowCount) {
+    await recordCost({
+      clientId: call.client_id,
+      pipeline: "voice_call",
+      provider: "vapi",
+      units: minutes,
+      costUsd: voiceCost,
+      meta: { provider_call_id: providerId },
+    });
+  }
 }
 
-/** Next weekday slots. Container TZ should match the client's timezone. */
-export function availableSlots(client: Client, count = 4): Date[] {
+/** Next weekday slots at 10:00, 14:00 and 16:00, in the workspace's time zone. */
+export function availableSlots(client: Pick<Client, "timezone">, count = 4, now = new Date()): Date[] {
   const slots: Date[] = [];
-  const now = new Date();
   for (let d = 1; d <= 10 && slots.length < count; d++) {
-    const day = new Date(now.getTime() + d * 86_400_000);
-    const weekday = day.getDay();
-    if (weekday === 0 || weekday === 6) continue;
     for (const hour of [10, 14, 16]) {
-      if (slots.length >= count) break;
-      const slot = new Date(day);
-      slot.setHours(hour, 0, 0, 0);
-      if (slot.getTime() > now.getTime() + 3_600_000) slots.push(slot);
+      const slot = atLocalHour(now, client.timezone, d, hour);
+      const { weekday } = localTime(slot, client.timezone);
+      if (weekday === 0 || weekday === 6 || slots.length >= count) break;
+      slots.push(slot);
     }
   }
   return slots;
 }
+
+/** How a slot is said out loud or texted: always in the workspace's time. */
+const sayTime = (at: Date, tz: string) => at.toLocaleString("en-US", { dateStyle: "full", timeStyle: "short", timeZone: tz });
 
 /** Checks DNC and TCPA quiet hours (8am–8pm in client timezone) before any SMS. */
 async function canSendSms(lead: Lead, client: Client): Promise<{ ok: boolean; reason: string }> {
@@ -444,11 +447,11 @@ export async function handleToolCalls(payload: Record<string, any>) {
           slots.length === 0
             ? "No slots open in the next two weeks."
             : `Available: ${slots
-                .map((s) => s.toISOString())
-                .join(", ")} (ISO times)`;
+                .map((s) => `${sayTime(s, client.timezone)} (slot_start ${s.toISOString()})`)
+                .join("; ")}. Say the times as written; pass slot_start to book_slot.`;
       } else if (name === "book_slot") {
-        const start = new Date(String(args.slot_start || ""));
-        if (Number.isNaN(start.getTime())) throw new Error("invalid slot_start");
+        const start = fromLocalInput(String(args.slot_start || ""), client.timezone);
+        if (!start) throw new Error("invalid slot_start");
         const end = new Date(start.getTime() + 30 * 60_000);
         await sql(
           `INSERT INTO appointments (lead_id, type, slot_at, status, notes)
@@ -460,11 +463,11 @@ export async function handleToolCalls(payload: Record<string, any>) {
           `INSERT INTO lead_events (lead_id, type, payload) VALUES ($1, 'appointment_booked', $2)`,
           [lead.id, JSON.stringify({ slot_at: start.toISOString(), end: end.toISOString() })],
         );
-        const confirm = `Booked for ${start.toLocaleString("en-US", { dateStyle: "full", timeStyle: "short" })}. You will get a text confirmation.`;
+        const confirm = `Booked for ${sayTime(start, client.timezone)}. You will get a text confirmation.`;
         if (lead.phone) {
           const smsCheck = await canSendSms(lead, client);
           if (smsCheck.ok) {
-            await sendSms(lead.phone, confirm);
+            await sendChargedSms(client.id, lead.phone, confirm);
             result = confirm;
           } else {
             result = `${confirm} Text confirmation not sent: ${smsCheck.reason}.`;
@@ -476,7 +479,7 @@ export async function handleToolCalls(payload: Record<string, any>) {
         if (lead.phone) {
           const smsCheck = await canSendSms(lead, client);
           if (smsCheck.ok) {
-            await sendSms(lead.phone, String(args.message || ""));
+            await sendChargedSms(client.id, lead.phone, String(args.message || ""));
             result = "Text sent.";
           } else {
             result = `Text not sent: ${smsCheck.reason}.`;

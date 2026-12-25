@@ -12,16 +12,8 @@ import { requireUser } from "@/lib/auth";
 import { fmtDateTime, relative, titleCase } from "@/lib/format";
 import { getContent, resolveClient } from "@/lib/queries";
 import { mediaUrl } from "@/lib/storage";
+import { toLocalInput } from "@/lib/time";
 import { ShieldCheck, AlertCircle, Icon, Play } from "../../components/icons";
-
-function dtLocal(value: string | null): string {
-  if (!value) return "";
-  const d = new Date(value);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-    d.getHours(),
-  )}:${pad(d.getMinutes())}`;
-}
 
 export default async function ContentDetailPage({
   params,
@@ -222,7 +214,7 @@ export default async function ContentDetailPage({
                     name="scheduled_at"
                     type="datetime-local"
                     className="input"
-                    defaultValue={dtLocal(item.scheduled_at)}
+                    defaultValue={toLocalInput(item.scheduled_at, client.timezone)}
                   />
                 </div>
                 <div className="field">
@@ -282,7 +274,7 @@ export default async function ContentDetailPage({
             <hr className="hr" />
             <div className="small muted">
               {item.scheduled_at
-                ? `Scheduled for ${fmtDateTime(item.scheduled_at)}`
+                ? `Scheduled for ${fmtDateTime(item.scheduled_at, client.timezone)}`
                 : "Not scheduled. Approving posts immediately."}
             </div>
           </div>

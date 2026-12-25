@@ -29,6 +29,7 @@ export default async function SettingsPage({
 
   const mock = process.env.MOCK_MODE !== "false";
   const brand = client.brand_json || {};
+  const zones = [...new Set([client.timezone, "UTC", ...Intl.supportedValuesOf("timeZone")])].sort();
 
   return (
     <>
@@ -42,6 +43,7 @@ export default async function SettingsPage({
       {can(user.role, "manage_members") ? (
         <nav className="tabs animate-in delay-75" aria-label="Settings">
           <span className="tab active" aria-current="page">General</span>
+          <Link className="tab" href="/settings/automation">Automation</Link>
           <Link className="tab" href="/settings/members">Team</Link>
           <Link className="tab" href="/settings/access">API keys &amp; audit log</Link>
           <Link className="tab" href="/settings/webhooks">Webhooks</Link>
@@ -172,7 +174,15 @@ export default async function SettingsPage({
               </div>
             </div>
 
-            <input type="hidden" name="timezone" value={client.timezone} />
+            <div className="field">
+              <label className="label" htmlFor="timezone">
+                Time zone
+              </label>
+              <select id="timezone" name="timezone" className="select" defaultValue={client.timezone}>
+                {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
+              </select>
+              <p className="tiny faint">Posts, automation and booking slots follow this clock.</p>
+            </div>
             <button className="btn btn-primary btn-block" type="submit">
               <Icon name="check" />
               Save settings

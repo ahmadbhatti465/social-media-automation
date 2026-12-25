@@ -7,6 +7,7 @@ import {
   listContent,
   resolveClient,
 } from "@/lib/queries";
+import { localTime } from "@/lib/time";
 import { ChevronLeft, ChevronRight } from "../components/icons";
 
 export const dynamic = "force-dynamic";
@@ -20,11 +21,11 @@ export default async function CalendarPage({
   const client = await resolveClient(user);
   const sp = await searchParams;
 
-  const now = new Date();
-  const monthParam = sp.month;
-  const cursor = monthParam ? new Date(`${monthParam}-01T00:00:00`) : new Date(now.getFullYear(), now.getMonth(), 1);
-  const year = cursor.getFullYear();
-  const month = cursor.getMonth();
+  // Days are the workspace's days: a post at 23:00 in Dubai belongs to that date there.
+  const today = localTime(new Date(), client.timezone);
+  const picked = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(sp.month ?? "");
+  const year = picked ? Number(picked[1]) : today.year;
+  const month = (picked ? Number(picked[2]) : today.month) - 1;
 
   const [items, appointments] = await Promise.all([
     listContent(client.id, ["approved", "scheduled", "published", "pending_approval"], 200),
@@ -43,21 +44,21 @@ export default async function CalendarPage({
   const byDay = new Map<number, { label: string; kind: "post" | "appt"; time: string }[]>();
   for (const item of items) {
     if (!item.scheduled_at) continue;
-    const d = new Date(item.scheduled_at);
-    if (d.getFullYear() !== year || d.getMonth() !== month) continue;
-    push(d.getDate(), {
+    const d = localTime(new Date(item.scheduled_at), client.timezone);
+    if (d.year !== year || d.month !== month + 1) continue;
+    push(d.day, {
       label: item.hook || titleCase(item.type),
       kind: "post",
-      time: fmtTime(d),
+      time: fmtTime(item.scheduled_at, client.timezone),
     });
   }
   for (const a of appointments) {
-    const d = new Date(a.slot_at);
-    if (d.getFullYear() !== year || d.getMonth() !== month) continue;
-    push(d.getDate(), {
+    const d = localTime(new Date(a.slot_at), client.timezone);
+    if (d.year !== year || d.month !== month + 1) continue;
+    push(d.day, {
       label: `${a.contact_name || "Lead"} · ${titleCase(a.type)}`,
       kind: "appt",
-      time: fmtTime(d),
+      time: fmtTime(a.slot_at, client.timezone),
     });
   }
 
@@ -102,7 +103,7 @@ export default async function CalendarPage({
               <div key={d} className="cal-dow">{d}</div>
             ))}
             {cells.map((day, i) => {
-              const isToday = day && new Date(year, month, day).toDateString() === now.toDateString();
+              const isToday = day && day === today.day && month + 1 === today.month && year === today.year;
               const entries = day ? (byDay.get(day) ?? []) : [];
               return (
                 <div key={i} className={`cal-day${day ? "" : " out"}${isToday ? " today" : ""}`}>

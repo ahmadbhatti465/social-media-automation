@@ -28,8 +28,12 @@ CMD ["node", "server.js"]
 
 # Background agent worker (BullMQ). Runs TypeScript directly; shares the builder's node_modules.
 FROM node:22-bookworm-slim AS worker
+# Scheduled production renders video here. The bundled ffmpeg has no text overlay, so use Debian's.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production FFMPEG_PATH=/usr/bin/ffmpeg
 COPY --from=builder /app ./
 RUN mkdir -p media && chown node:node media
 # Audit L4: drop privileges — the worker runs untrusted agent output and should
