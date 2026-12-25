@@ -16,7 +16,7 @@ a stream of unapproved messages.
 | `studio` | `127.0.0.1:3000` | Approval queue, CRM, API | `media` volume, Postgres `app` schema |
 | `n8n` | `127.0.0.1:5678` | Schedules, retries, webhooks | `n8ndata` volume + Postgres `public` schema |
 | `n8n-worker` | — | Runs queue-mode executions | shares `n8ndata` |
-| `n8n-task-runner` | — | External task runner for isolated execution | shares `n8ndata` |
+| `n8n-task-runner` | — | Runs Code nodes for `n8n-worker` (`n8nio/runners`, same version as n8n) | none |
 | `postgres` | `127.0.0.1:5432` | n8n state + `app` schema | `pgdata` volume |
 | `redis` | internal | n8n queue | `redisdata` volume |
 | `caddy` | `80/443` (profile `proxy`) | TLS + reverse proxy | `caddydata`, `caddyconfig` |
@@ -86,8 +86,8 @@ Start the full stack:
 
 ```bash
 docker compose up -d postgres redis
-cd studio && npm ci && npm run db:reset && cd ..
-docker compose up -d studio n8n n8n-worker n8n-task-runner
+cd studio && npm ci && npm run db:reset && npm run db:migrate && cd ..
+docker compose up -d studio worker n8n n8n-worker n8n-task-runner
 ```
 
 Verify:
@@ -134,7 +134,7 @@ area: export changes back to JSON and commit them.
 | `ALLOW_DEV_LOGIN` | no | bypasses email delivery; keep `false` in prod |
 | `MOCK_MODE` | yes | `true` = no external calls, deterministic output |
 | `N8N_VERSION` | no | Pinned n8n image tag (default `2.49.9`) |
-| `N8N_RUNNERS_AUTH_TOKEN` | yes in prod | Shared token between n8n main and external task runner |
+| `N8N_RUNNERS_AUTH_TOKEN` | yes in prod | Shared token between `n8n-worker` and the task runner |
 | `OPENAI_API_KEY` | live only | text + image generation |
 | `POSTIZ_API_URL` / `POSTIZ_API_KEY` | live only | publishing |
 | `VAPI_API_KEY` / `VAPI_PHONE_NUMBER_ID` | live only | outbound calling |
@@ -174,7 +174,7 @@ Never run `db:reset` on production. For a production schema change:
 1. Add an idempotent `ALTER TABLE … IF NOT EXISTS` to `studio/db/schema.sql`
    (or a numbered migration file).
 2. Take a backup first.
-3. Apply with `psql "$MIGRATION_DATABASE_URL" -f studio/db/schema.sql`.
+3. Apply with `cd studio && npm run db:migrate` (baseline changes and numbered migrations).
 4. Verify with `\d app.<table>` and a health check.
 
 ### Postgres 16 → 17 upgrade
@@ -303,8 +303,8 @@ docker compose logs -f postgres
 
 1. Back up.
 2. Pull the new code and read `docs/build-log.md` for schema changes.
-3. `docker compose build studio`
-4. `docker compose up -d studio n8n n8n-worker n8n-task-runner`
+3. `docker compose build studio worker`, then `cd studio && npm ci && npm run db:migrate`
+4. `docker compose up -d studio worker n8n n8n-worker n8n-task-runner`
 5. Re-import changed workflows.
 6. Run `./scripts/smoke.sh` (Linux) or `./scripts/smoke.ps1` (Windows) against
    a staging URL (not production data).
@@ -366,8 +366,9 @@ docker compose logs --tail=100 n8n-task-runner
 docker compose restart n8n-task-runner
 ```
 
-Confirm `N8N_RUNNERS_AUTH_TOKEN` matches between n8n and the task runner, and
-that `N8N_RUNNERS_MODE=external` is set on both.
+Confirm `N8N_RUNNERS_AUTH_TOKEN` matches between `n8n-worker` and the task runner,
+that the `n8nio/runners` tag equals the n8n version, and that `n8n-worker` has
+`N8N_RUNNERS_MODE=external` and `N8N_RUNNERS_BROKER_LISTEN_ADDRESS=0.0.0.0`.
 
 ### Studio returns 503 from health / middleware
 

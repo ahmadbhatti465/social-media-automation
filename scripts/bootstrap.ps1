@@ -41,7 +41,14 @@ if ($createdEnv) {
   Set-DotEnvValue -Path $envPath -Key "AUTH_SECRET" -Value (New-HexSecret 32)
   Set-DotEnvValue -Path $envPath -Key "N8N_ENCRYPTION_KEY" -Value (New-HexSecret 32)
   Set-DotEnvValue -Path $envPath -Key "STUDIO_API_KEY" -Value (New-HexSecret 32)
+  Set-DotEnvValue -Path $envPath -Key "N8N_RUNNERS_AUTH_TOKEN" -Value (New-HexSecret 32)
   Write-Host "      Generated database and application secrets" -ForegroundColor Green
+}
+
+# docker compose refuses to start without it.
+if (-not (Read-DotEnv -Path $envPath)["TOKEN_ENC_KEY"]) {
+  Set-DotEnvValue -Path $envPath -Key "TOKEN_ENC_KEY" -Value (New-HexSecret 32)
+  Write-Host "      Generated TOKEN_ENC_KEY" -ForegroundColor Green
 }
 
 $values = Read-DotEnv -Path $envPath
@@ -85,12 +92,13 @@ if (-not $SkipInstall) {
 
 # 4. Schema + demo data ------------------------------------------------------
 if (-not $SkipSeed) {
-  $schemaReady = "f"
   $out = docker compose exec -T postgres psql -U $dbUser -d $dbName -t -A `
     -c "SELECT to_regclass('app.clients') IS NOT NULL" 2>$null
-  if ($LASTEXITCODE -eq 0) { $schemaReady = ($out | Out-String).Trim() }
+  # db:reset drops the schema, so never guess when the check itself failed.
+  if ($LASTEXITCODE -ne 0) { throw "could not check the database schema - run: docker compose logs postgres" }
+  $schemaReady = ($out | Out-String).Trim()
 
-  if ($Reset -or $schemaReady -ne "t") {
+  if ($Reset -or $schemaReady -eq "f") {
     Write-Host "[4/6] Applying schema and seed data..." -ForegroundColor Cyan
     Push-Location (Join-Path $root "studio")
     try {
@@ -100,10 +108,20 @@ if (-not $SkipSeed) {
     } finally {
       Pop-Location
     }
-    Write-Host "[4/6] Database ready" -ForegroundColor Green
   } else {
-    Write-Host "[4/6] Database already initialized - skipped (use -Reset to rebuild)" -ForegroundColor Yellow
+    Write-Host "[4/6] Database already initialized - keeping data (use -Reset to rebuild)" -ForegroundColor Yellow
   }
+
+  # db:reset only loads the baseline schema; billing, RLS etc. live in db/migrations.
+  Write-Host "[4/6] Applying migrations..." -ForegroundColor Cyan
+  Push-Location (Join-Path $root "studio")
+  try {
+    npm run db:migrate
+    if ($LASTEXITCODE -ne 0) { throw "npm run db:migrate failed" }
+  } finally {
+    Pop-Location
+  }
+  Write-Host "[4/6] Database ready" -ForegroundColor Green
 } else {
   Write-Host "[4/6] Skipping database reset" -ForegroundColor Yellow
 }
@@ -112,7 +130,7 @@ if (-not $SkipSeed) {
 $studioHealthy = $false
 if (-not $SkipStart) {
   Write-Host "[5/6] Building and starting Studio + n8n..." -ForegroundColor Cyan
-  docker compose up -d --build studio n8n n8n-worker
+  docker compose up -d --build studio worker n8n n8n-worker n8n-task-runner
   if ($LASTEXITCODE -ne 0) { throw "docker compose up failed" }
 
   $studioHealthy = Wait-Http -Url "$appUrl/api/v1/health" -TimeoutSeconds 300

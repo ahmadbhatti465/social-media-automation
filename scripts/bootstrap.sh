@@ -30,6 +30,24 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Reads one value from .env: env_value KEY [default]
+env_value() {
+  local v
+  v=$(grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '"\r' || true)
+  echo "${v:-${2:-}}"
+}
+
+# Replaces KEY's line in .env, or appends it: set_env_value KEY VALUE
+set_env_value() {
+  if grep -q "^$1=" "$ENV_FILE"; then
+    local escaped
+    escaped=$(printf '%s' "$2" | sed 's/[&|\\]/\\&/g')
+    sed -i "s|^$1=.*|$1=$escaped|" "$ENV_FILE"
+  else
+    printf '\n%s=%s\n' "$1" "$2" >> "$ENV_FILE"
+  fi
+}
+
 echo "=== Real Estate Automation - bootstrap ==="
 
 # ── 1. Environment ──────────────────────────────────────────────────────────
@@ -65,6 +83,24 @@ if [[ ! -f ".env.generated" ]]; then
   echo "      Generated secrets in .env"
 fi
 
+# docker compose refuses to start without it.
+if [[ -z "$(env_value TOKEN_ENC_KEY)" ]]; then
+  set_env_value TOKEN_ENC_KEY "$(openssl rand -hex 32)"
+  echo "      Generated TOKEN_ENC_KEY"
+fi
+
+DB_USER=$(env_value POSTGRES_USER n8n)
+DB_NAME=$(env_value POSTGRES_DB n8n)
+
+# .env.example builds these URLs from ${...} references. The Node scripts read .env
+# literally, so write the real values.
+if [[ "$(env_value DATABASE_URL)" == *'${'* ]]; then
+  set_env_value DATABASE_URL "postgres://app:$(env_value APP_DB_PASSWORD)@localhost:5432/$DB_NAME?schema=app"
+fi
+if [[ "$(env_value MIGRATION_DATABASE_URL)" == *'${'* ]]; then
+  set_env_value MIGRATION_DATABASE_URL "postgres://$DB_USER:$(env_value POSTGRES_PASSWORD)@localhost:5432/$DB_NAME"
+fi
+
 # Write studio/.env.local for host-side next dev / build.
 STUDIO_ENV_FILE="studio/.env.local"
 {
@@ -82,15 +118,13 @@ if [[ $SKIP_START -eq 0 ]]; then
   docker compose up -d postgres redis
 
   echo "      waiting for postgres..."
-  PGUSER="${POSTGRES_USER:-n8n}"
-  PGDB="${POSTGRES_DB:-n8n}"
   for i in $(seq 1 90); do
-    if docker compose exec -T postgres pg_isready -U "$PGUSER" -d "$PGDB" >/dev/null 2>&1; then
+    if docker compose exec -T postgres pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
       break
     fi
     sleep 1
   done
-  if ! docker compose exec -T postgres pg_isready -U "$PGUSER" -d "$PGDB" >/dev/null 2>&1; then
+  if ! docker compose exec -T postgres pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
     echo "postgres did not become ready - run: docker compose logs postgres" >&2
     exit 1
   fi
@@ -108,19 +142,24 @@ fi
 
 # ── 4. Schema + demo data ───────────────────────────────────────────────────
 if [[ $SKIP_SEED -eq 0 ]]; then
-  SCHEMA_READY=0
-  if docker compose exec -T postgres psql -U "${POSTGRES_USER:-n8n}" -d "${POSTGRES_DB:-n8n}" -t -A \
-    -c "SELECT to_regclass('app.clients') IS NOT NULL" >/dev/null 2>&1; then
-    SCHEMA_READY=1
-  fi
+  # A failed query stops the script here: db:reset drops the schema, so never guess.
+  SCHEMA_READY=$(docker compose exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -t -A \
+    -c "SELECT to_regclass('app.clients') IS NOT NULL" | tr -d '[:space:]')
 
-  if [[ $RESET -eq 1 || $SCHEMA_READY -eq 0 ]]; then
+  if [[ $RESET -eq 1 || "$SCHEMA_READY" == "f" ]]; then
     echo "[4/6] Applying schema and seed data..."
-    (cd studio && if [[ "$SEED_DEMO" == "false" ]]; then npm run db:reset:clean; else npm run db:reset; fi)
-    echo "[4/6] Database ready"
+    if [[ "$(env_value SEED_DEMO true)" == "false" ]]; then
+      (cd studio && npm run db:reset:clean)
+    else
+      (cd studio && npm run db:reset)
+    fi
   else
-    echo "[4/6] Database already initialized - skipped (use --reset to rebuild)"
+    echo "[4/6] Database already initialized - keeping data (use --reset to rebuild)"
   fi
+  # db:reset only loads the baseline schema; billing, RLS etc. live in db/migrations.
+  echo "[4/6] Applying migrations..."
+  (cd studio && npm run db:migrate)
+  echo "[4/6] Database ready"
 else
   echo "[4/6] Skipping database reset"
 fi
@@ -128,7 +167,7 @@ fi
 # ── 5. Application containers ───────────────────────────────────────────────
 if [[ $SKIP_START -eq 0 ]]; then
   echo "[5/6] Building and starting Studio + n8n + worker + task-runner..."
-  docker compose up -d --build studio n8n n8n-worker n8n-task-runner
+  docker compose up -d --build studio worker n8n n8n-worker n8n-task-runner
 
   APP_URL=$(grep '^APP_URL=' "$ENV_FILE" | cut -d= -f2- | tr -d '"' | sed 's#/$##')
   for i in $(seq 1 150); do
@@ -149,7 +188,7 @@ fi
 
 # ── 6. Workflow import ──────────────────────────────────────────────────────
 if [[ $SKIP_START -eq 0 && $SKIP_WORKFLOWS -eq 0 ]]; then
-  WF_COUNT=$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-n8n}" -d "${POSTGRES_DB:-n8n}" -t -A \
+  WF_COUNT=$(docker compose exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -t -A \
     -c "SELECT CASE WHEN to_regclass('public.workflow_entity') IS NULL THEN 0 ELSE (SELECT count(*) FROM public.workflow_entity) END" 2>/dev/null | tr -d ' ' || echo 0)
 
   if [[ $FORCE_WORKFLOWS -eq 1 || "$WF_COUNT" -eq 0 ]]; then
