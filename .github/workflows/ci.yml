@@ -86,5 +86,6 @@ jobs:
         continue-on-error: true
       - name: Migrate
         run: node scripts/migrate.mjs
+      # Some suites leave queue connections open; without force-exit the job would never end.
       - name: Integration tests
-        run: npx tsx --test tests/*.integration.test.ts
+        run: npx tsx --test --test-force-exit tests/*.integration.test.ts

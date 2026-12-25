@@ -29,7 +29,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.body || $json) }}",
+        "jsonBody": "={{ JSON.stringify({ client: $env.DEFAULT_CLIENT_SLUG, ...($json.body || $json) }) }}",
         "options": { "timeout": 60000 }
       },
       "id": "http-ingest",
@@ -66,7 +66,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/leads/{{ $json.lead.id }}/outreach",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/leads/{{ $json.lead.id }}/outreach?client={{ $('Inbound lead').first().json.body.client || $env.DEFAULT_CLIENT_SLUG || '' }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -91,7 +91,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/leads/{{ $('Ingest + score').first().json.lead.id }}/call",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/leads/{{ $('Ingest + score').first().json.lead.id }}/call?client={{ $('Inbound lead').first().json.body.client || $env.DEFAULT_CLIENT_SLUG || '' }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [

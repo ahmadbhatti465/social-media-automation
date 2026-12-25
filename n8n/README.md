@@ -1,7 +1,13 @@
 # n8n workflows
 
-Exported JSON, versioned in git. n8n orchestrates *when* things happen and
-retries them; every business decision is made by the Studio API.
+Exported JSON, versioned in git. n8n is optional: it relays webhooks from outside
+tools to the Studio API, which makes every business decision.
+
+Scheduled work (ideas, production, scoring, calls, reports, competitors,
+win-back emails) is **not** here. The Studio worker runs it for each workspace, in
+that workspace's time zone; customers turn it on under Settings → Automation.
+If an older install still has workflows 01, 02, 03, 08, 10, 14, 15 or 26,
+deactivate them in n8n. They name no workspace, so Studio now refuses their calls.
 
 ## Import
 
@@ -22,7 +28,7 @@ you are ready. They ship inactive on purpose.
 ## What talks to what
 
 ```
-webhook / cron ──► workflow ──► Studio API (http://studio:3000/api/v1)
+webhook ─────────► workflow ──► Studio API (http://studio:3000/api/v1)
                                    x-api-key: $env.STUDIO_API_KEY
 ```
 
@@ -30,19 +36,22 @@ The workflows read `STUDIO_URL` and `STUDIO_API_KEY` from the environment
 (configured in `docker-compose.yml`). No n8n credentials are stored in the
 JSON, so the exports are safe to commit.
 
+Every call names its workspace: put `"client": "<slug>"` in the webhook body.
+`DEFAULT_CLIENT_SLUG` fills it in on an install with one customer; with several,
+leave it empty so an unnamed webhook is refused instead of landing in the wrong
+workspace.
+
 ## Workflows
 
 | File | Trigger | Does |
 |---|---|---|
-| `01-content-ideate.json` | Mon 06:00 | Drafts 5 ideas |
-| `02-content-produce.json` | Daily 07:30 | Produces up to 3 ideas (copy, media, compliance) |
+| `04-approval-dispatch.json` | Webhook | Approves or rejects a content item |
 | `05-publish-sync.json` | Postiz webhook | Marks a post published |
 | `11-call-processing.json` | Vapi webhook | Relays tool calls and end-of-call reports |
 | `13-ops-error.json` | Error Trigger | Posts failures to `OPS_ALERT_WEBHOOK` |
-| `14-weekly-report.json` | Mon 08:00 | Emails the owner report |
 | `20-speed-to-lead.json` | `POST /webhook/speed-to-lead` | Ingests, scores, texts and calls a hot lead |
 | `23-listing-kit.json` | `POST /webhook/listing-launch` | Creates a listing and renders its kit |
-| `26-reactivation.json` | Tue 09:00 | Emails 10 old leads, one per minute |
+| `28-compliance-gate.json` | Webhook | Checks copy and rejects what is flagged |
 
 ## Wiring the outside world
 

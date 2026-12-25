@@ -1,6 +1,7 @@
 param(
   [string]$Base = "http://localhost:3000",
-  [string]$ApiKey = ""
+  [string]$ApiKey = "",
+  [string]$Client = "demo-agent"
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,7 +24,9 @@ function Step($name) {
 }
 
 function Api($method, $path, $body) {
-  $uri = "$Base$path"
+  # The shared key belongs to no workspace, so every call names one.
+  $sep = if ($path.Contains("?")) { "&" } else { "?" }
+  $uri = "$Base$path${sep}client=$Client"
   try {
     if ($null -ne $body) {
       return Invoke-RestMethod -Method $method -Uri $uri -Headers $Headers `

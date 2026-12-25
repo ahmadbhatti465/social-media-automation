@@ -2,7 +2,7 @@
 #
 # smoke.sh — API end-to-end smoke test against a running stack.
 #
-#   ./scripts/smoke.sh [BASE_URL] [API_KEY]
+#   ./scripts/smoke.sh [BASE_URL] [API_KEY] [WORKSPACE_SLUG]
 #
 set -euo pipefail
 
@@ -15,6 +15,7 @@ if [[ -z "$API_KEY" && -f ".env" ]]; then
   API_KEY=$(grep '^STUDIO_API_KEY=' .env | cut -d= -f2- | tr -d '"' || echo "")
 fi
 API_KEY="${API_KEY:-change_me_studio_api_key}"
+CLIENT="${3:-demo-agent}"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -26,6 +27,8 @@ HDR=(-H "x-api-key: $API_KEY")
 
 api() {
   local method="$1" path="$2" body="${3:-}"
+  # The shared key belongs to no workspace, so every call names one.
+  if [[ "$path" == *\?* ]]; then path="$path&client=$CLIENT"; else path="$path?client=$CLIENT"; fi
   if [[ -n "$body" ]]; then
     curl -sS -X "$method" "${BASE}${path}" "${HDR[@]}" \
       -H "Content-Type: application/json" -d "$body"

@@ -29,7 +29,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ content_id: $json.body.content_id, text: $json.body.text, client: $json.body.client, use_llm: $json.body.use_llm !== false, require_disclosures: $json.body.require_disclosures !== false }) }}",
+        "jsonBody": "={{ JSON.stringify({ content_id: $json.body.content_id, text: $json.body.text, client: $json.body.client || $env.DEFAULT_CLIENT_SLUG, use_llm: $json.body.use_llm !== false, require_disclosures: $json.body.require_disclosures !== false }) }}",
         "options": { "timeout": 60000 }
       },
       "id": "http-gate",
@@ -96,7 +96,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/content/{{ $('Gate request').first().json.body.content_id }}/reject",
+        "url": "={{ $env.STUDIO_URL || 'http://studio:3000' }}/api/v1/content/{{ $('Gate request').first().json.body.content_id }}/reject?client={{ $('Gate request').first().json.body.client || $env.DEFAULT_CLIENT_SLUG || '' }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [

@@ -113,9 +113,12 @@ certificate issuance will fail. Ports 80 and 443 must be reachable.
 
 3. Open each workflow, confirm the `STUDIO_URL` / `STUDIO_API_KEY` expressions
    resolve, then activate the ones you want.
-4. Recommended first set: `01`, `02`, `04`, `08`, `10`, `14`, `20`, `23`, `28`.
-   Leave `26` (reactivation) off until the database has been scrubbed for
-   consent and opt-outs.
+4. n8n only relays webhooks (`04`, `05`, `11`, `13`, `20`, `23`, `28`). Scheduled work
+   runs in the Studio worker, per workspace, and is turned on under
+   Settings → Automation. Leave "Win back old leads" off until the workspace's
+   contacts have been checked for consent and opt-outs.
+5. Upgrading an older install: deactivate workflows `01`, `02`, `03`, `08`, `10`,
+   `14`, `15` and `26` in n8n. They name no workspace, so Studio refuses them.
 
 Workflows are versioned in `n8n/workflows/`. Treat the editor as a staging
 area: export changes back to JSON and commit them.
@@ -135,14 +138,15 @@ area: export changes back to JSON and commit them.
 | `MOCK_MODE` | yes | `true` = no external calls, deterministic output |
 | `N8N_VERSION` | no | Pinned n8n image tag (default `2.49.9`) |
 | `N8N_RUNNERS_AUTH_TOKEN` | yes in prod | Shared token between `n8n-worker` and the task runner |
-| `OPENAI_API_KEY` | live only | text + image generation |
-| `POSTIZ_API_URL` / `POSTIZ_API_KEY` | live only | publishing |
-| `VAPI_API_KEY` / `VAPI_PHONE_NUMBER_ID` | live only | outbound calling |
-| `VAPI_WEBHOOK_SECRET` | live only | Vapi tool-call + end-of-call callbacks |
-| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_PHONE_NUMBER` | live only | SMS |
+| `ANTHROPIC_API_KEY` | live only | agents and campaigns |
+| `OPENAI_API_KEY` | live only | content text + image generation |
+| `POSTIZ_API_URL` / `POSTIZ_API_KEY` | optional | publishing for accounts not connected directly |
+| `VAPI_API_KEY` / `VAPI_PHONE_NUMBER_ID` | for calls | outbound calling; without them calls are off |
+| `VAPI_WEBHOOK_SECRET` | for calls | Vapi tool-call + end-of-call callbacks |
+| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_PHONE_NUMBER` | for texts | SMS; without them texts are off |
 | `RESEND_API_KEY` / `RESEND_FROM` | live only | magic links + reports |
 | `CALCOM_API_KEY` / `CALCOM_EVENT_TYPE_ID` | optional | external booking sync |
-| `REPORT_TO` | optional | comma-separated weekly report recipients |
+| `REPORT_TO` | optional | used only when a workspace has no owner to email |
 | `OPS_ALERT_WEBHOOK` | optional | Slack/Discord/Teams URL for workflow 13 |
 | `MONTHLY_COST_CAP_USD` | no | soft cap surfaced in Analytics; enforce in provider dashboards too |
 
@@ -341,8 +345,9 @@ Symptom: approval returns “No connected social accounts” or Postiz 4xx.
 
 ### Calls or texts went out at the wrong time
 
-1. Stop workflow `10` (calls) and `20`/`26` (outreach) in n8n.
-2. Check `TZ`, the client's `timezone` column, and `quietHoursOk()`.
+1. Turn on the workspace's kill switch, or turn off "AI calls" and "Win back old
+   leads" under Settings → Automation. Stop workflow `20` in n8n if it is active.
+2. Check the workspace's time zone (Settings) and `quietHoursOk()`.
 3. Confirm every affected lead has a consent basis and no `dnc_at`.
 4. File an incident note; TCPA exposure is legal, not just operational.
 

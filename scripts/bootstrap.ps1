@@ -129,7 +129,7 @@ if (-not $SkipWorkflows) {
       Write-Host "[6/6] n8n container not running - workflows not imported" -ForegroundColor Yellow
     } else {
       # `n8n list:workflow` is unreliable in 2.x (it can print only warnings).
-      # Query the workflow table directly so we never duplicate 14 workflows on
+      # Query the workflow table directly so we never duplicate the workflows on
       # a second bootstrap run.
       $workflowCount = "0"
       $out = docker compose exec -T postgres psql -U $dbUser -d $dbName -t -A `
@@ -169,8 +169,9 @@ Bootstrap complete.
   Studio env  $studioEnv
 
 Next:
-  1. Open n8n, create the owner account, and activate workflows 01, 02, 04,
-     08, 10, 14, 20, 23, and 28.
+  1. Open n8n, create the owner account, and activate workflows 04, 20, 23,
+     and 28 if outside tools send webhooks. Scheduled work is turned on in
+     Studio under Settings > Automation.
   2. Run ./scripts/smoke.ps1 for API checks.
   3. Run ./scripts/ui-smoke.ps1 for authenticated page checks.
   4. Keep MOCK_MODE=true until every provider key is configured.
