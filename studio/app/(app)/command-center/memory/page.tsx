@@ -45,7 +45,7 @@ export default async function MemoryPage() {
             {items.length === 0 ? <p className="tiny faint">Nothing yet. Start with a tone note and your banned words.</p> : items.map((m) => (
               <div key={m.id} className="row" style={{ justifyContent: "space-between", gap: 12 }}>
                 <div><span className="badge badge-outline">{m.kind}</span>{" "}<span className="tiny">{m.text}</span>
-                  <div className="tiny faint">{fmtTime(new Date(m.created_at))}{m.kind !== "banned_word" && !m.embedded ? " · not searchable yet" : ""}</div></div>
+                  <div className="tiny faint">{fmtTime(new Date(m.created_at), client)}{m.kind !== "banned_word" && !m.embedded ? " · not searchable yet" : ""}</div></div>
                 <form action={deleteMemoryAction}><input type="hidden" name="id" value={m.id} /><button className="btn btn-ghost" type="submit">Delete</button></form>
               </div>
             ))}

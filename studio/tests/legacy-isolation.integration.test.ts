@@ -14,8 +14,8 @@ test("legacy tables: RLS isolation + tenant-scoped access", { skip: process.env.
   const { withTenant } = await import("../lib/tenant");
   const tag = Date.now().toString(36);
 
-  const a = await signUp({ name: "A Owner", email: `leg-a-${tag}@x.test`, password: "Passw0rdAAA", confirm: "Passw0rdAAA", company: "A Co" });
-  const b = await signUp({ name: "B Owner", email: `leg-b-${tag}@x.test`, password: "Passw0rdBBB", confirm: "Passw0rdBBB", company: "B Co" });
+  const a = await signUp({ name: "A Owner", email: `leg-a-${tag}@x.test`, password: "Passw0rdAAA", confirm: "Passw0rdAAA", company: "A Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
+  const b = await signUp({ name: "B Owner", email: `leg-b-${tag}@x.test`, password: "Passw0rdBBB", confirm: "Passw0rdBBB", company: "B Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
   assert.ok(a.ok && b.ok);
   const A = (a as any).user.client_id as string;
   const B = (b as any).user.client_id as string;
@@ -57,7 +57,7 @@ test("legacy content.approve is atomic — concurrent approvals post once", { sk
   const { withTenant } = await import("../lib/tenant");
   const tag = Date.now().toString(36);
 
-  const a = await signUp({ name: "C Owner", email: `leg-c-${tag}@x.test`, password: "Passw0rdCCC", confirm: "Passw0rdCCC", company: "C Co" });
+  const a = await signUp({ name: "C Owner", email: `leg-c-${tag}@x.test`, password: "Passw0rdCCC", confirm: "Passw0rdCCC", company: "C Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
   assert.ok(a.ok);
   const C = (a as any).user.client_id as string;
   const client = { id: C, slug: `c-${tag}`, name: "C Co", brokerage: "", license_no: "", timezone: "America/Chicago", brand_json: {}, monthly_cost_cap_usd: 1000 } as any;

@@ -3,7 +3,9 @@ import { meterTokens } from "../billing/events";
 import { canRun } from "../billing/entitlements";
 import { audit } from "../audit";
 import { llmCostUsd, MODEL } from "../llm";
+import { countryName, writeIn } from "../locale";
 import { asSystem } from "../ops/system";
+import { getWorkspace } from "../queries";
 import { withTenant } from "../tenant";
 import { nextTurn } from "./model";
 import { decide, effectivePolicy, summarizeCall, type Autonomy } from "./policy";
@@ -204,9 +206,11 @@ async function step(clientId: string, run: RunRow): Promise<RunNext> {
   const t0 = Date.now();
   const messages = run.messages.length ? run.messages : [firstMessage(run.input)];
   const model = agent.model || MODEL;
+  const ws = await getWorkspace(clientId);
+  const home = `You work for ${ws.name} in ${countryName(ws.country)} (currency ${ws.currency}, time zone ${ws.timezone}). For anything their customers will read: ${writeIn(ws)}`;
   const turn = await withSpan(`chat ${model}`, { "gen_ai.operation.name": "chat", "gen_ai.request.model": model }, async (span) => {
     const t = await nextTurn({
-    system: `${PREAMBLE}\n\n${agent.system_prompt}`.trim(),
+    system: `${PREAMBLE}\n\n${home}\n\n${agent.system_prompt}`.trim(),
     model,
     tools: [...tools.values()].map((x) => ({ name: x.name, description: x.description, input_schema: x.input_schema })),
     messages,

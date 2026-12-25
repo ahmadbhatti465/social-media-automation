@@ -1,5 +1,6 @@
 import { requireUser } from "@/lib/auth";
 import { relative } from "@/lib/format";
+import { packFor } from "@/lib/industries";
 import { pendingApprovalCount, resolveClient } from "@/lib/queries";
 
 import { getOnboarding } from "@/lib/onboarding";
@@ -30,7 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/agents", label: "Agents", icon: "sparkles" },
     { href: "/inbox", label: "Inbox", icon: "check", count: runtimePending },
     { href: "/approvals", label: "Approvals", icon: "approvals", count: pending },
-    { href: "/listings", label: "Listings", icon: "listings", section: "Pipeline" },
+    ...(packFor(client.industry).hasListings ? [{ href: "/listings", label: "Listings", icon: "listings" as const, section: "Pipeline" }] : []),
     { href: "/leads", label: "Leads", icon: "leads", section: "Pipeline" },
     { href: "/calls", label: "Calls", icon: "calls", section: "Pipeline" },
     { href: "/calendar", label: "Calendar", icon: "calendar", section: "Pipeline" },

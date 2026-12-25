@@ -38,7 +38,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       <div className="page-head animate-in delay-75">
         <div>
           <h1>{(run.input.instruction ?? "Run").slice(0, 80)}</h1>
-          <p><Link href={`/agents/${run.agent_id}`}>{run.agent_snapshot.name}</Link> v{run.agent_snapshot.version} · {run.agent_snapshot.autonomy} · {run.steps_count} steps · ${run.cost_usd.toFixed(3)} · started {fmtTime(run.created_at)}</p>
+          <p><Link href={`/agents/${run.agent_id}`}>{run.agent_snapshot.name}</Link> v{run.agent_snapshot.version} · {run.agent_snapshot.autonomy} · {run.steps_count} steps · ${run.cost_usd.toFixed(3)} · started {fmtTime(run.created_at, client)}</p>
         </div>
         <div className="actions">
           {run.mode === "dry_run" ? <span className="badge badge-accent">dry run</span> : null}
@@ -79,7 +79,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             <li key={s.seq} className="tiny">
               <strong>{s.kind}</strong> {s.tool ? <code>{s.tool}</code> : null} {s.risk_tier !== "LOW" && s.kind !== "llm" ? <span className="badge badge-warn">{s.risk_tier}</span> : null}{" "}
               {s.status !== "ok" ? <span className={`badge ${s.status === "error" ? "badge-danger" : "badge-warn"}`}>{s.status}</span> : null}{" "}
-              {s.message} <span className="faint">· {fmtTime(s.created_at)}{s.cost_usd > 0 ? ` · $${s.cost_usd.toFixed(4)}` : ""}</span>
+              {s.message} <span className="faint">· {fmtTime(s.created_at, client)}{s.cost_usd > 0 ? ` · $${s.cost_usd.toFixed(4)}` : ""}</span>
             </li>
           ))}
         </ul>

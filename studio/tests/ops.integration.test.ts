@@ -15,7 +15,7 @@ async function setup() {
   };
   const tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const mk = async (n: string) => {
-    const r: any = await L.auth.signUp({ name: `${n} Owner`, email: `${n}-${tag}@x.test`, password: "Passw0rdOPS", confirm: "Passw0rdOPS", company: `${n} Co` });
+    const r: any = await L.auth.signUp({ name: `${n} Owner`, email: `${n}-${tag}@x.test`, password: "Passw0rdOPS", confirm: "Passw0rdOPS", company: `${n} Co`, profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
     assert.ok(r.ok);
     return { C: r.user.client_id as string, U: r.user.id as string, email: r.user.email as string, user: r.user };
   };
@@ -189,8 +189,8 @@ test("onboarding follows real progress and can be skipped", { skip }, async () =
   assert.equal(await L.onb.shouldOnboard(a.user), true, "new signups are guided");
   assert.equal(await L.onb.shouldOnboard({ ...a.user, role: "viewer" }), false);
   assert.deepEqual(await left(), ["workspace", "agent", "test", "guardrails"]);
-  await assert.rejects(L.onb.nameWorkspace(a.C, a.U, { name: "Shop", company: "", timezone: "Mars/Base" }), /time zone/);
-  await L.onb.nameWorkspace(a.C, a.U, { name: " My  Shop ", company: "Co", timezone: "Europe/Paris" });
+  await assert.rejects(L.onb.nameWorkspace(a.C, a.U, { name: "Shop", company: "", city: "", timezone: "Mars/Base" }), /time zone/);
+  await L.onb.nameWorkspace(a.C, a.U, { name: " My  Shop ", company: "Co", city: "", timezone: "Europe/Paris" });
   assert.equal((await L.db.one<{ name: string }>(`SELECT name FROM clients WHERE id=$1`, [a.C]))?.name, "My Shop");
   const agent = await L.agents.createAgent(a.C, a.U, { name: "First", tool_allowlist: ["current_time"] });
   const { runId } = await L.engine.startRun({ clientId: a.C, agentId: agent, instruction: "hello there", actor: { type: "user", id: a.U }, dryRun: true });

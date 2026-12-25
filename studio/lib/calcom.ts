@@ -35,7 +35,7 @@ export async function createBooking(input: {
       attendee: {
         name: input.name,
         email: input.email,
-        timeZone: input.timezone || "America/Chicago",
+        timeZone: input.timezone || "UTC",
         language: "en",
       },
       metadata: { notes: input.notes || "" },

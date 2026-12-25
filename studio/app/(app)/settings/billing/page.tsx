@@ -44,7 +44,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           <div className="card-head"><h3>Current plan: {state.plan.name}</h3></div>
           <div className="card-pad stack">
             <p className="tiny">Status: <strong>{state.subStatus ?? "free tier"}</strong>{state.cancelAtPeriodEnd ? " · cancels at period end" : ""}</p>
-            <p className="tiny">Period: {fmtTime(state.period.start.toISOString())} → {fmtTime(state.period.end.toISOString())}</p>
+            <p className="tiny">Period: {fmtTime(state.period.start.toISOString(), client)} → {fmtTime(state.period.end.toISOString(), client)}</p>
             <div>
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <strong>{Math.round(state.usedCredits).toLocaleString()} / {included.toLocaleString()} credits</strong>
@@ -79,7 +79,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           {events.map((e) => (
             <li key={e.id} className="tiny row" style={{ justifyContent: "space-between" }}>
               <span><code>{e.event_kind}</code></span>
-              <span>{e.credits.toFixed(2)} credits{e.overage_credits > 0 ? ` (${e.overage_credits.toFixed(2)} overage)` : ""} · <span className="faint">{fmtTime(e.created_at)}</span></span>
+              <span>{e.credits.toFixed(2)} credits{e.overage_credits > 0 ? ` (${e.overage_credits.toFixed(2)} overage)` : ""} · <span className="faint">{fmtTime(e.created_at, client)}</span></span>
             </li>
           ))}
           {events.length === 0 ? <li className="tiny faint">No usage yet this period.</li> : null}

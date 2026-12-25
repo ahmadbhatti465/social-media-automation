@@ -14,8 +14,8 @@ test("runtime: tools, approvals, limits, resume, billing, isolation", { skip: pr
   const { decideApproval, listPendingApprovals, expireApprovals } = await import("../lib/runtime/approvals");
   const tag = Date.now().toString(36);
 
-  const a = await signUp({ name: "Run Owner", email: `run-${tag}@x.test`, password: "Passw0rdRRR", confirm: "Passw0rdRRR", company: "Run Co" });
-  const o = await signUp({ name: "Other", email: `runo-${tag}@x.test`, password: "Passw0rdOOO", confirm: "Passw0rdOOO", company: "Other Co" });
+  const a = await signUp({ name: "Run Owner", email: `run-${tag}@x.test`, password: "Passw0rdRRR", confirm: "Passw0rdRRR", company: "Run Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
+  const o = await signUp({ name: "Other", email: `runo-${tag}@x.test`, password: "Passw0rdOOO", confirm: "Passw0rdOOO", company: "Other Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
   assert.ok(a.ok && o.ok);
   const C = (a as any).user.client_id as string, U = (a as any).user.id as string, O = (o as any).user.client_id as string;
 

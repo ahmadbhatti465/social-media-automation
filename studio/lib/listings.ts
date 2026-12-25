@@ -4,9 +4,11 @@ import type { QueryResultRow } from "pg";
 
 import * as ai from "./ai";
 import { guardLegacySpend, meterLegacy } from "./billing/legacy";
-import { ensureDisclosures } from "./compliance";
-import { checkCompliance } from "./compliance";
+import { checkCompliance, ensureDisclosures } from "./compliance";
 import { recordCost } from "./costs";
+import { area, money } from "./format";
+import { packFor } from "./industries";
+import { areaUnitFor } from "./locale";
 import { getListing } from "./queries";
 import { renderSlideshow } from "./render";
 import { getObject, mediaUrl, putObject } from "./storage";
@@ -39,12 +41,13 @@ export async function createListing(
   input: ListingInput,
 ): Promise<Listing> {
   const { one } = bindTenant(client.id);
+  if (!packFor(client.industry).hasListings) throw new Error("listings are only for real estate workspaces");
   if (!input.address?.trim()) throw new Error("address is required");
 
   const property = await one<Property>(
     `INSERT INTO properties
-       (client_id, mls_id, address, city, state, zip, price, beds, baths, sqft, lot, year_built, photos)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+       (client_id, mls_id, address, city, state, zip, price, beds, baths, sqft, lot, year_built, photos, currency, area_unit)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
      RETURNING *`,
     [
       client.id,
@@ -60,6 +63,8 @@ export async function createListing(
       input.lot || "",
       input.year_built || null,
       JSON.stringify(input.photos || []),
+      client.currency,
+      areaUnitFor(client.country),
     ],
   );
 
@@ -82,6 +87,8 @@ export async function createListing(
     beds: property!.beds,
     baths: property!.baths,
     sqft: property!.sqft,
+    area_unit: property!.area_unit,
+    currency: property!.currency,
     photos: property!.photos,
   };
 }
@@ -115,13 +122,17 @@ export async function generateKit(
   const beds = Number(listing.beds || 0);
   const baths = Number(listing.baths || 0);
   const sqft = Number(listing.sqft || 0);
+  const priceText = price ? money(price, { country: client.country, currency: listing.currency }) : "";
+  const facts = [beds ? `${beds} bd` : "", baths ? `${baths} ba` : "", sqft ? area(sqft, listing.area_unit, client) : ""].filter(Boolean);
 
   const copy = await ai.writeListingCopy(client, {
     address,
     price,
+    currency: listing.currency || client.currency,
     beds,
     baths,
-    sqft,
+    size: sqft,
+    size_unit: listing.area_unit || "sqft",
     city: listing.city || "",
   });
   const caption = ensureDisclosures(copy.caption, client);
@@ -140,9 +151,7 @@ export async function generateKit(
   const video = await renderSlideshow({
     images,
     title: address,
-    subtitle: `${price ? `$${price.toLocaleString("en-US")}` : ""}${
-      beds ? ` · ${beds} bd` : ""
-    }${baths ? ` · ${baths} ba` : ""}${sqft ? ` · ${sqft.toLocaleString("en-US")} sqft` : ""}`,
+    subtitle: [priceText, ...facts].filter(Boolean).join(" · "),
     secondsPerImage: 4,
   });
 
@@ -159,9 +168,7 @@ export async function generateKit(
   const emailHtml = `<div style="font-family:system-ui,sans-serif;max-width:640px;margin:auto">
   <h2>${address}</h2>
   <p>${copy.email_subject}</p>
-  <p>${beds} bd · ${baths} ba · ${sqft.toLocaleString()} sqft${
-    price ? ` · $${price.toLocaleString("en-US")}` : ""
-  }</p>
+  <p>${[...facts, priceText].filter(Boolean).join(" · ")}</p>
   <p>${caption.replace(/\n/g, "<br/>")}</p>
   <p><a href="${String(client.brand_json?.website || process.env.CALCOM_BOOKING_URL || "#")}">Book a private showing</a></p>
 </div>`;

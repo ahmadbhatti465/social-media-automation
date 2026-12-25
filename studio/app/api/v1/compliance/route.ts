@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 /**
  * POST /api/v1/compliance
  *
- * The Fair Housing + advertising gate, callable on its own so n8n can run it
+ * The advertising gate for the workspace's country and industry, callable on its own so n8n can run it
  * before anything reaches the approval queue (workflow 28).
  *
  * Body: { text?, content_id?, client?, use_llm?, require_disclosures? }

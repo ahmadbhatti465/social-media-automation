@@ -46,7 +46,7 @@ export default async function LeadDetailPage({
           <p className="meta">
             <span className={`badge ${lead.score >= 75 ? "badge-ok" : lead.score >= 50 ? "badge-warn" : "badge-danger"}`}>{lead.score}/100</span>
             {titleCase(lead.source)} · {titleCase(lead.status)} · created{" "}
-            {relative(lead.created_at)}
+            {relative(lead.created_at, client)}
             {lead.dnc_at ? <span className="badge badge-danger">Do not call</span> : null}
           </p>
         </div>
@@ -123,7 +123,7 @@ export default async function LeadDetailPage({
               </div>
               <div className="list-row">
                 <span className="muted">Last contact</span>
-                <span>{lead.last_contact_at ? relative(lead.last_contact_at) : "never"}</span>
+                <span>{lead.last_contact_at ? relative(lead.last_contact_at, client) : "never"}</span>
               </div>
             </div>
           </div>
@@ -185,7 +185,7 @@ export default async function LeadDetailPage({
                   <div key={a.id} className="list-row small">
                     <span>{titleCase(a.type)}</span>
                     <span>
-                      {fmtDateTime(a.slot_at)} · <b>{a.status}</b>
+                      {fmtDateTime(a.slot_at, client)} · <b>{a.status}</b>
                     </span>
                   </div>
                 ))}
@@ -207,7 +207,7 @@ export default async function LeadDetailPage({
                   <div className="timeline-item" key={e.id}>
                     <div className="timeline-body">
                       <b>{titleCase(e.type)}</b>
-                      <p>{relative(e.at)}</p>
+                      <p>{relative(e.at, client)}</p>
                     </div>
                   </div>
                 ))

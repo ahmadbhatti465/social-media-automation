@@ -14,7 +14,7 @@ test("billing: idempotent metering, overage split, hard cap, stripe webhook", { 
   const { reportUsage } = await import("../lib/billing/report");
   const tag = Date.now().toString(36);
 
-  const r = await signUp({ name: "Bill Payer", email: `bill-${tag}@x.test`, password: "Passw0rdBBB", confirm: "Passw0rdBBB", company: "Bill Co" });
+  const r = await signUp({ name: "Bill Payer", email: `bill-${tag}@x.test`, password: "Passw0rdBBB", confirm: "Passw0rdBBB", company: "Bill Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
   assert.ok(r.ok);
   const C = (r as any).user.client_id as string;
 
@@ -90,7 +90,7 @@ test("billing: idempotent metering, overage split, hard cap, stripe webhook", { 
   assert.equal((await getBillingState(C)).plan.code, "free");
 
   // tenant isolation: another tenant sees none of these events
-  const o = await signUp({ name: "Other", email: `other-${tag}@x.test`, password: "Passw0rdOOO", confirm: "Passw0rdOOO", company: "Other Co" });
+  const o = await signUp({ name: "Other", email: `other-${tag}@x.test`, password: "Passw0rdOOO", confirm: "Passw0rdOOO", company: "Other Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
   const O = (o as any).user.client_id as string;
   assert.equal((await getBillingState(O)).usedCredits, 0);
   const leak = await tx(async (db) => { await db.query("select set_config('app.client_id',$1,true)", [O]);

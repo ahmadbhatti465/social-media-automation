@@ -6,6 +6,8 @@ import * as ai from "./ai";
 import { guardLegacySpend, meterLegacy } from "./billing/legacy";
 import { checkCompliance, ensureDisclosures } from "./compliance";
 import { recordCost } from "./costs";
+import { clip } from "./agents/platforms";
+import { packFor, workspaceLabel } from "./industries";
 import { createPost, POSTIZ_MOCK, type PostizTarget } from "./postiz";
 import { getContent } from "./queries";
 import { renderSlideshow } from "./render";
@@ -98,7 +100,7 @@ export async function produce(client: Client, id: string): Promise<ContentItem> 
   let media: MediaAsset | null = null;
   const visualPrompt =
     item.media_prompt ||
-    `${item.hook}. ${client.brand_json?.city ?? ""} real estate editorial photography, natural light, no text.`;
+    `${item.hook}. ${client.brand_json?.city ?? ""} ${packFor(client.industry).photoStyle}, no text.`;
 
   try {
     if (VIDEO_TYPES.has(item.type)) {
@@ -111,7 +113,7 @@ export async function produce(client: Client, id: string): Promise<ContentItem> 
       const video = await renderSlideshow({
         images,
         title: item.hook,
-        subtitle: `${client.name} · ${client.brokerage}`,
+        subtitle: workspaceLabel(client),
         secondsPerImage: 6,
       });
       media = await saveMedia(client, "video", "mp4", "video/mp4", video, {
@@ -188,8 +190,7 @@ function platformText(item: ContentItem, platform: string): string {
   const tagLine = Array.isArray(tags) ? tags.join(" ") : "";
   let text = item.caption || "";
   if (tagLine) text = `${text}\n\n${tagLine}`;
-  const limit = platform === "x" ? 280 : platform === "tiktok" ? 2200 : 3000;
-  return text.slice(0, limit);
+  return clip(platform, text);
 }
 
 export async function publishItem(
@@ -369,7 +370,8 @@ export async function updateContent(
   }
 
   const compliance = await checkCompliance(`${caption}\n${bio}`, client, {
-    useLlm: false,
+    // The fixed rules only read English, so an edit in another language needs the model's review too.
+    useLlm: client.content_language !== "en",
     requireDisclosures: true,
   });
 

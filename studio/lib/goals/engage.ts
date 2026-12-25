@@ -6,6 +6,7 @@ import { logStep } from "../agents/steps";
 import { deterministicCheck } from "../agents/critic";
 import { gate, type WorkspacePolicy } from "../agents/risk";
 import { getConnection } from "../platforms/connections";
+import { getWorkspace } from "../queries";
 
 const MAX_NEW_PER_POST = 20;
 const MAX_AUTO_PER_POST = 5;
@@ -44,6 +45,7 @@ export async function engageComments(
   const fresh = listed.comments.filter((c) => c.text.trim() && !seen.has(c.id) && c.authorId !== listed.accountRef).slice(0, MAX_NEW_PER_POST);
   if (!fresh.length) return out;
 
+  const who = await getWorkspace(clientId);
   const banned = await withTenant(clientId, async (db) =>
     (await db.query<{ text: string }>(`SELECT text FROM brand_memory WHERE client_id=$1 AND kind='banned_word'`, [clientId])).rows.map((r) => r.text));
 
@@ -51,7 +53,7 @@ export async function engageComments(
     out.new++;
     const { value: v, usage } = await completeJson({
       system: "You manage social comments for a brand. Decide if a comment is a routine FAQ-style question you can answer safely and briefly without making commitments, prices, promises, medical/legal/financial claims or sharing links. If unsure, isFaq=false.",
-      instruction: `Return {"isFaq":boolean,"confidence":0-1,"reply":string}. reply must be friendly, under 300 characters, with no links, and empty when isFaq is false.`,
+      instruction: `Return {"isFaq":boolean,"confidence":0-1,"reply":string}. reply must be friendly, in the same language as the comment, under 300 characters, with no links, and empty when isFaq is false.`,
       data: { platform: post.platform, comment: c.text },
       schema: Classification,
       maxTokens: 400,
@@ -62,7 +64,7 @@ export async function engageComments(
     });
     await logStep({ clientId, goalId, role: "publisher", message: `Comment triaged (${v.isFaq ? "FAQ" : "not a FAQ"}, ${Math.round(v.confidence * 100)}%)`, usage });
 
-    const issues = v.reply ? deterministicCheck({ platform: post.platform, text: v.reply, bannedWords: banned }) : [];
+    const issues = v.reply ? deterministicCheck({ platform: post.platform, text: v.reply, bannedWords: banned, who }) : [];
     if (/https?:\/\/|www\./i.test(v.reply)) issues.push("reply contains a link");
     const usable = v.isFaq && !!v.reply.trim() && issues.length === 0;
 
@@ -99,7 +101,7 @@ export async function resolveReply(clientId: string, replyId: string, op: "send"
   if (op === "skip") { await setStatus(clientId, replyId, "skipped"); return; }
   const body = (text ?? row.draft).trim();
   const banned = await withTenant(clientId, async (db) => (await db.query<{ text: string }>(`SELECT text FROM brand_memory WHERE client_id=$1 AND kind='banned_word'`, [clientId])).rows.map((r) => r.text));
-  const issues = deterministicCheck({ platform: row.platform, text: body, bannedWords: banned });
+  const issues = deterministicCheck({ platform: row.platform, text: body, bannedWords: banned, who: await getWorkspace(clientId) });
   if (issues.length) throw new Error(`Reply fails brand checks: ${issues.join("; ")}`);
   // Mark first so a double click cannot send twice; revert on failure.
   const claimed = await withTenant(clientId, async (db) => (await db.query(`UPDATE comment_replies SET status='sent', draft=$3, updated_at=now() WHERE id=$1 AND client_id=$2 AND status IN ('pending','failed')`, [replyId, clientId, body])).rowCount);

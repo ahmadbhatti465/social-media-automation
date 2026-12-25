@@ -9,6 +9,11 @@ import { planCampaign, type Blueprint } from "../agents/strategist";
 import { critique } from "../agents/critic";
 import { idempotencyKey } from "../agents/retry";
 import { goalCost } from "./cost";
+import { ensureDisclosures } from "../compliance";
+import { packFor } from "../industries";
+import { writeIn } from "../locale";
+import { postLength } from "../agents/platforms";
+import { getWorkspace } from "../queries";
 import { retrieve } from "../memory";
 import { getConnection } from "../platforms/connections";
 import { engageComments } from "./engage";
@@ -108,7 +113,7 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
         if (recalled.degraded) await logStep({ ...ctx("strategist"), message: `Brand memory: ${recalled.degraded}` });
         const mem = { lines: recalled.items.map((m) => `${m.kind}: ${m.text}`) };
         const days = Math.max(1, Math.min(60, Math.ceil(((goal.ends_at?.getTime() ?? Date.now() + 7 * 864e5) - Date.now()) / 864e5)));
-        const { value, usage } = await planCampaign({ objective: goal.objective, audience: goal.audience, platforms: goal.platforms, days, voice: goal.voice_json, research: goal.research, brandContext: mem.lines });
+        const { value, usage } = await planCampaign({ objective: goal.objective, audience: goal.audience, platforms: goal.platforms, days, voice: goal.voice_json, research: goal.research, brandContext: mem.lines }, await getWorkspace(clientId));
         // Never let the planner invent platforms the user did not choose.
         const posts = value.posts.filter((p) => goal.platforms.map((x) => x.toLowerCase()).includes(p.platform.toLowerCase()));
         if (!posts.length) return fail(clientId, goalId, "strategist produced no posts for the selected platforms");
@@ -121,7 +126,11 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
       case "GENERATING_ASSETS": {
         const mem = await brandContext(clientId);
         const bp = goal.blueprint as Blueprint;
-        const tz = await withTenant(clientId, async (db) => (await db.query<{ timezone: string }>(`SELECT timezone FROM clients WHERE id=$1`, [clientId])).rows[0].timezone);
+        const who = await getWorkspace(clientId);
+        const brief = [writeIn(who), ...packFor(who.industry).context(who)].join(" ");
+        const required = ensureDisclosures("", who); // what every post of this industry must carry
+        // The post as it will be published: copy, required notices, hashtags.
+        const compose = (d: { body: string; hashtags: string[] }) => [ensureDisclosures(d.body, who), d.hashtags.join(" ")].join("\n").trim();
         // Resume-safe: skip blueprint posts that already have a draft (by rationale+hook).
         const existing = await withTenant(clientId, async (db) => (await db.query<{ hook: string; platform: string }>(`SELECT hook, platform FROM campaign_posts WHERE goal_id=$1`, [goalId])).rows);
         const seen = new Set(existing.map((e) => `${e.platform}|${e.hook}`));
@@ -138,10 +147,11 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
             draft = await callTool(ctx("creator"), "draft_platform_post", {
               platform: bpPost.platform, angle: bpPost.angle, hook: bpPost.hook, objective: goal.objective,
               brandContext: memLines, voice: JSON.stringify(goal.voice_json), revisionNotes: notes,
+              brief, reserve: Math.min(200, postLength(bpPost.platform, required)),
             });
-            const text = [draft.body, draft.hashtags.join(" ")].join("\n").trim();
+            const text = compose(draft);
             const bannedFromVoice = Array.isArray((goal.voice_json as any)?.banned) ? ((goal.voice_json as any).banned as string[]) : [];
-            const c = await critique({ platform: bpPost.platform, text, bannedWords: [...mem.banned, ...bannedFromVoice], tone: mem.tone || String((goal.voice_json as any)?.tone ?? "") });
+            const c = await critique({ platform: bpPost.platform, text, bannedWords: [...mem.banned, ...bannedFromVoice], who, tone: mem.tone || String((goal.voice_json as any)?.tone ?? "") });
             verdict = { passed: c.passed, issues: c.issues };
             await logStep({ ...ctx("critic"), message: c.passed ? `Approved draft for ${bpPost.platform}` : `Rejected draft (${c.issues.join("; ")})`, output: verdict, usage: c.usage });
             notes = c.issues;
@@ -151,11 +161,11 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
             const v = await callTool(ctx("creator"), "generate_social_visual", { prompt: draft.mediaPrompt || bpPost.hook, postId }).catch(() => null);
             media = v?.mediaUrl ?? "";
           }
-          const at = new Date(Math.max(Date.now() + 2 * 60_000, postTime(goal.starts_at, tz, bp.posts, bpPost).getTime()));
+          const at = new Date(Math.max(Date.now() + 2 * 60_000, postTime(goal.starts_at, who.timezone, bp.posts, bpPost).getTime()));
           await withTenant(clientId, (db) => db.query(
             `INSERT INTO campaign_posts (id, goal_id, client_id, platform, hook, body, media_prompt, media_url, rationale, scheduled_at, risk_tier, critic_json)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'HIGH',$11)`,
-            [postId, goalId, clientId, bpPost.platform, bpPost.hook, [draft.body, draft.hashtags.join(" ")].join("\n").trim(), draft.mediaPrompt, media, bpPost.rationale, at, JSON.stringify(verdict)]));
+            [postId, goalId, clientId, bpPost.platform, bpPost.hook, compose(draft), draft.mediaPrompt, media, bpPost.rationale, at, JSON.stringify(verdict)]));
         }
         if (policy.autopilot) {
           // Autopilot: auto-approve only posts the critic passed; the rest wait for a human.

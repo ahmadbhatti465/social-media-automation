@@ -1,17 +1,22 @@
 import { sendEmail } from "./email";
-import { duration, money } from "./format";
+import { APP_NAME } from "./brand";
+import { duration, usd } from "./format";
+import { packFor, workspaceLabel } from "./industries";
+import { localeFor } from "./locale";
 import { many } from "./db";
 import { weeklyReport } from "./queries";
 import type { Client, WeeklyReport } from "./types";
 
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
 export function weeklyEmailHtml(client: Client, r: WeeklyReport): string {
   const sources = r.leads_by_source
-    .map((s) => `${s.source.replace(/_/g, " ")} ${s.count}`)
+    .map((s) => `${esc(s.source).replace(/_/g, " ")} ${s.count}`)
     .join(" · ");
 
   return `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:600px;margin:auto;color:#1c1917">
   <h2 style="margin-bottom:4px">Your week at a glance</h2>
-  <p style="color:#78716c;margin-top:0">${client.name} · ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}</p>
+  <p style="color:#78716c;margin-top:0">${esc(client.name)} · ${new Date().toLocaleDateString(localeFor(client.country), { dateStyle: "long", timeZone: client.timezone })}</p>
 
   <table style="width:100%;border-collapse:collapse;margin:20px 0">
     <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>New leads</b></td>
@@ -22,21 +27,21 @@ export function weeklyEmailHtml(client: Client, r: WeeklyReport): string {
         <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.median_first_contact_s !== null ? duration(r.median_first_contact_s) : "—"}</td></tr>
     <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Appointments booked</b></td>
         <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.appointments_booked}</td></tr>
-    <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Listings launched</b></td>
-        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.listings_launched}</td></tr>
+    ${packFor(client.industry).hasListings ? `<tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Listings launched</b></td>
+        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.listings_launched}</td></tr>` : ""}
     <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Assets published</b></td>
         <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.assets_published}</td></tr>
     <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Calls</b></td>
         <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${r.calls_total} (${r.calls_booked} booked)</td></tr>
     <tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>Platform cost</b></td>
-        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${money(r.cost_usd)}</td></tr>
+        <td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${usd(r.cost_usd, client)}</td></tr>
   </table>
 
   <h3 style="margin-bottom:6px">This month</h3>
-  <p style="margin-top:0">${r.month_leads} leads → ${r.month_appointments} appointments → ${r.month_won} signed</p>
+  <p style="margin-top:0">${r.month_leads} leads → ${r.month_appointments} appointments → ${r.month_won} won</p>
 
   <p style="color:#a8a29e;font-size:12px;margin-top:28px">
-    ${client.brokerage} · Lic. ${client.license_no} · Equal Housing Opportunity
+    Sent by ${APP_NAME} to the owners of ${esc(workspaceLabel(client))}.
   </p>
 </div>`;
 }

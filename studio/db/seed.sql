@@ -51,3 +51,11 @@ FROM clients c
 CROSS JOIN (VALUES ('instagram'),('facebook'),('tiktok'),('youtube'),('linkedin'),('x'),('gbp')) AS p(platform)
 WHERE c.slug = 'demo-agent'
 ON CONFLICT (client_id, platform) DO NOTHING;
+
+-- The demo agent sells homes in the US. On a new database this runs before the
+-- migration that adds the column, which then sets the same value.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='app' AND table_name='clients' AND column_name='industry') THEN
+    EXECUTE $q$UPDATE app.clients SET industry='real-estate' WHERE slug='demo-agent' AND created_at > now() - interval '5 minutes'$q$;
+  END IF;
+END $$;

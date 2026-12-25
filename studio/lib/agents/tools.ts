@@ -8,7 +8,7 @@ import { createPost, POSTIZ_MOCK } from "../postiz";
 import { withTenant } from "../tenant";
 import { gate, type RiskTier, type WorkspacePolicy } from "./risk";
 import { logStep, timed, type Role } from "./steps";
-import { limitFor } from "./platforms";
+import { clip, limitFor } from "./platforms";
 import { RateLimitedError, withRetry } from "./retry";
 import { adapterFor } from "../platforms";
 import { getConnection } from "../platforms/connections";
@@ -62,22 +62,26 @@ export const TOOLS = {
       platform: Platform, angle: z.string(), hook: z.string(), objective: z.string(),
       brandContext: z.array(z.string()).default([]), voice: z.string().default(""),
       revisionNotes: z.array(z.string()).default([]),
+      /** How to write for this workspace: language, country and industry rules. */
+      brief: z.string().default(""),
+      /** Characters kept free for text we add ourselves, such as a license number. */
+      reserve: z.number().int().min(0).max(200).default(0),
     }),
     describe: (i) => `Drafting ${i.platform} post: ${i.hook.slice(0, 60)}`,
     async run(_ctx, i) {
-      const max = limitFor(i.platform);
+      const max = limitFor(i.platform) - i.reserve;
       const { value, usage } = await completeJson({
-        system: `You are a senior social copywriter writing native ${i.platform} copy. Hard limit ${max} characters. Never invent statistics, awards or guarantees.`,
+        system: `You are a senior social copywriter writing native ${i.platform} copy. Hard limit ${max} characters, hashtags included. Never invent statistics, awards or guarantees. ${i.brief}`,
         instruction: `Write the post. Return {"body":string,"hashtags":string[],"mediaPrompt":string}. Fix every item in revisionNotes if present.`,
-        data: i,
+        data: { ...i, brief: undefined, reserve: undefined },
         schema: z.object({ body: z.string(), hashtags: z.array(z.string()).default([]), mediaPrompt: z.string().default("") }),
         mock: () => ({
-          body: `${i.hook}\n\n${i.angle}. ${i.objective}.`.slice(0, max),
+          body: clip(i.platform, `${i.hook}\n\n${i.angle}. ${i.objective}.`, max - 20),
           hashtags: ["#growth", "#brand"],
           mediaPrompt: `Clean brand-consistent visual for: ${i.hook}`,
         }),
       });
-      return { output: { body: value.body.slice(0, max), hashtags: value.hashtags ?? [], mediaPrompt: value.mediaPrompt ?? "" }, usage };
+      return { output: { body: clip(i.platform, value.body, max), hashtags: value.hashtags ?? [], mediaPrompt: value.mediaPrompt ?? "" }, usage };
     },
   } satisfies ToolDef<any, { body: string; hashtags: string[]; mediaPrompt: string }>,
 

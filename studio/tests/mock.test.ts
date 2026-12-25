@@ -35,6 +35,7 @@ const client = {
   slug: "demo-agent",
   name: "Jordan Ellis",
   brand_json: { city: "Austin", neighborhoods: ["Mueller"] },
+  country: "US", currency: "USD", content_language: "en", industry: "real-estate",
 } as unknown as Client;
 
 test("lead scoring rewards intent signals", () => {
@@ -83,10 +84,10 @@ test("call summary detects a booked appointment", () => {
   assert.equal(other.outcome, "callback");
 });
 
-test("listing copy carries price, address and Equal Housing", () => {
-  const copy = mock.listingCopy("88 Maple Ridge Dr", 629000, 4, 2.5, 2450);
+test("listing copy carries price and address in the listing's own units", () => {
+  const copy = mock.listingCopy(client, { address: "88 Maple Ridge Dr", price: 629000, currency: "USD", beds: 4, baths: 2.5, size: 2450, size_unit: "sqft" });
   assert.match(copy.caption, /88 Maple Ridge Dr/);
   assert.match(copy.caption, /\$629,000/);
-  assert.match(copy.caption, /Equal Housing Opportunity/);
+  assert.match(copy.caption, /2,450 sq ft/);
   assert.ok(copy.hashtags.length >= 3);
 });

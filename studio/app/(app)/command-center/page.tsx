@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { resolveClient } from "@/lib/queries";
 import { listGoals } from "@/lib/goals/queries";
 import { withTenant } from "@/lib/tenant";
-import { fmtTime, titleCase } from "@/lib/format";
+import { fmtTime, usd, titleCase } from "@/lib/format";
 import { statusBadge } from "./status-badge";
 
 export const dynamic = "force-dynamic";
@@ -107,8 +107,8 @@ export default async function CommandCenter() {
                     <td>{g.platforms.map(titleCase).join(", ")}</td>
                     <td>{statusBadge(g.status)}{g.pending ? <span className="tiny"> · {g.pending} to review</span> : null}</td>
                     <td>{g.posts}</td>
-                    <td>${g.cost_usd.toFixed(2)}</td>
-                    <td>{fmtTime(new Date(g.created_at))}</td>
+                    <td>{usd(g.cost_usd, client, 2)}</td>
+                    <td>{fmtTime(new Date(g.created_at), client)}</td>
                   </tr>
                 ))}
               </tbody>

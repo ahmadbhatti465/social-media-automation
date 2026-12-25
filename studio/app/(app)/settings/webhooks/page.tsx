@@ -42,7 +42,7 @@ export default async function WebhooksPage() {
           <div className="card-head"><h3>Recent deliveries</h3></div>
           <ul className="stack card-pad">
             {deliveries.map((d) => (
-              <li key={d.id} className="tiny"><code>{d.event_type}</code> <span className={`badge ${d.status === "delivered" ? "badge-ok" : d.status === "failed" ? "badge-danger" : "badge-warn"}`}>{d.status}</span> <span className="faint">attempts {d.attempts}{d.last_status ? ` · HTTP ${d.last_status}` : ""}{d.last_error ? ` · ${d.last_error}` : ""} · {fmtTime(d.created_at)}</span></li>
+              <li key={d.id} className="tiny"><code>{d.event_type}</code> <span className={`badge ${d.status === "delivered" ? "badge-ok" : d.status === "failed" ? "badge-danger" : "badge-warn"}`}>{d.status}</span> <span className="faint">attempts {d.attempts}{d.last_status ? ` · HTTP ${d.last_status}` : ""}{d.last_error ? ` · ${d.last_error}` : ""} · {fmtTime(d.created_at, client)}</span></li>
             ))}
             {deliveries.length === 0 ? <li className="tiny faint">Nothing sent yet.</li> : null}
           </ul>

@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { requireUser } from "@/lib/auth";
-import { duration, money, relative, titleCase, truncate } from "@/lib/format";
+import { duration, usd, relative, titleCase, truncate } from "@/lib/format";
 import { listCalls, resolveClient, weeklyReport } from "@/lib/queries";
 import { Calendar, ChevronRight, DollarSign, Phone } from "../components/icons";
 import { StatCard } from "../components/stat-card";
@@ -41,7 +41,7 @@ export default async function CallsPage() {
           icon={<Calendar />}
           tone="ok"
         />
-        <StatCard label="Voice spend" value={money(totalCost)} sub={`${report.calls_total} calls · 7 days`} icon={<DollarSign />} />
+        <StatCard label="Voice spend" value={usd(totalCost, client, 2)} sub={`${report.calls_total} calls · 7 days`} icon={<DollarSign />} />
       </div>
 
       <div className="card reveal delay-150">
@@ -88,8 +88,8 @@ export default async function CallsPage() {
                     </td>
                     <td className="mono small">{duration(call.duration_s)}</td>
                     <td className="small muted">{truncate(call.summary || "—", 90)}</td>
-                    <td className="right mono small">{money(call.cost_usd)}</td>
-                    <td className="small muted">{relative(call.created_at)}</td>
+                    <td className="right mono small">{usd(call.cost_usd, client, 2)}</td>
+                    <td className="small muted">{relative(call.created_at, client)}</td>
                     <td className="right">
                       <Link className="btn btn-icon btn-sm btn-ghost" href={`/leads/${call.lead_id}`} aria-label="Open lead">
                         <ChevronRight size={12} />

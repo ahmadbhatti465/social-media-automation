@@ -1,52 +1,60 @@
+import { localeFor } from "./locale";
+
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
 }
 
-export function money(value: number | string | null | undefined): string {
-  const n = Number(value ?? 0);
-  return n.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  });
+/** Where the reader is. Pass the workspace: it decides time zone, currency and date order. */
+export type Where = { timezone?: string; country?: string; currency?: string };
+
+/** An amount in the workspace's own currency, such as a property price. */
+export function money(value: number | string | null | undefined, w?: Where): string {
+  return Number(value ?? 0).toLocaleString(localeFor(w?.country), { style: "currency", currency: w?.currency || "USD", maximumFractionDigits: 0 });
 }
 
-export function num(value: number | string | null | undefined): string {
-  return Number(value ?? 0).toLocaleString("en-US");
+/** What the platform itself costs. Always US dollars, whatever the workspace's currency. */
+export function usd(value: number | string | null | undefined, w?: Where, digits = 0): string {
+  return Number(value ?? 0).toLocaleString(localeFor(w?.country), { style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
+
+export function num(value: number | string | null | undefined, w?: Where): string {
+  return Number(value ?? 0).toLocaleString(localeFor(w?.country));
+}
+
+export const area = (size: number | null | undefined, unit: string | undefined, w?: Where): string => `${num(size, w)} ${unit === "sqm" ? "m²" : "sq ft"}`;
 
 export function pct(value: number | null | undefined): string {
   if (value === null || value === undefined) return "—";
   return `${Math.round(value)}%`;
 }
 
-/** `tz` is the workspace's time zone; without it the server's own is used. */
-export function fmtDate(value: string | Date | null | undefined, tz?: string): string {
+/** Without a workspace, dates use the server's time zone and US order. */
+export function fmtDate(value: string | Date | null | undefined, w?: Where): string {
   if (!value) return "—";
   const d = typeof value === "string" ? new Date(value) : value;
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz });
+  return d.toLocaleDateString(localeFor(w?.country), { month: "short", day: "numeric", timeZone: w?.timezone });
 }
 
-export function fmtDateTime(value: string | Date | null | undefined, tz?: string): string {
+export function fmtDateTime(value: string | Date | null | undefined, w?: Where): string {
   if (!value) return "—";
   const d = typeof value === "string" ? new Date(value) : value;
-  return d.toLocaleString("en-US", {
+  return d.toLocaleString(localeFor(w?.country), {
     weekday: "short",
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
-    timeZone: tz,
+    timeZone: w?.timezone,
   });
 }
 
-export function fmtTime(value: string | Date | null | undefined, tz?: string): string {
+export function fmtTime(value: string | Date | null | undefined, w?: Where): string {
   if (!value) return "—";
   const d = typeof value === "string" ? new Date(value) : value;
-  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz });
+  return d.toLocaleTimeString(localeFor(w?.country), { hour: "numeric", minute: "2-digit", timeZone: w?.timezone });
 }
 
-export function relative(value: string | Date | null | undefined): string {
+export function relative(value: string | Date | null | undefined, w?: Where): string {
   if (!value) return "—";
   const d = typeof value === "string" ? new Date(value) : value;
   const diff = Date.now() - d.getTime();
@@ -59,7 +67,7 @@ export function relative(value: string | Date | null | undefined): string {
   if (hours < 24) return `${hours}h ${suffix}`;
   const days = Math.round(hours / 24);
   if (days < 30) return `${days}d ${suffix}`;
-  return fmtDate(d);
+  return fmtDate(d, w);
 }
 
 export function initials(name: string | null | undefined): string {

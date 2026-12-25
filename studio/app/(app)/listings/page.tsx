@@ -1,8 +1,11 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 
 import { requireUser } from "@/lib/auth";
-import { fmtDate, money, titleCase } from "@/lib/format";
+import { packFor } from "@/lib/industries";
+import { area, fmtDate, money, titleCase } from "@/lib/format";
 import { listListings, resolveClient } from "@/lib/queries";
+import type { Client } from "@/lib/types";
 import { ChevronRight, ImagePlus, Plus } from "../components/icons";
 import { EmptyState } from "../components/empty-state";
 
@@ -11,6 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function ListingsPage() {
   const user = await requireUser();
   const client = await resolveClient(user);
+  if (!packFor(client.industry).hasListings) notFound();
   const listings = await listListings(client.id);
 
   return (
@@ -32,11 +36,11 @@ export default async function ListingsPage() {
       </div>
 
       {listings.length === 0 ? (
-        <EmptyState icon="listings" title="No listings yet" action={{ href: "/listings/new", label: "Add the first listing" }} className="animate-in delay-150">Add a listing to generate its marketing kit. You only need the address, price and photos. MLS import comes later.</EmptyState>
+        <EmptyState icon="listings" title="No listings yet" action={{ href: "/listings/new", label: "Add the first listing" }} className="animate-in delay-150">Add a listing to generate its marketing kit. You only need the address, price and photos.</EmptyState>
       ) : (
         <div className="grid grid-2 stagger">
           {listings.map((listing) => (
-            <ListingCard key={listing.id} listing={listing} />
+            <ListingCard key={listing.id} listing={listing} client={client} />
           ))}
         </div>
       )}
@@ -44,7 +48,7 @@ export default async function ListingsPage() {
   );
 }
 
-function ListingCard({ listing }: { listing: any }) {
+function ListingCard({ listing, client }: { listing: any; client: Client }) {
   return (
     <article className="card media-card">
       <div className="cover">
@@ -70,14 +74,14 @@ function ListingCard({ listing }: { listing: any }) {
           <div style={{ minWidth: 0 }}>
             <h3 className="hook">{listing.address}</h3>
             <div className="small muted">
-              {listing.city || "—"} · listed {fmtDate(listing.list_date)}
+              {listing.city || "—"} · listed {fmtDate(listing.list_date, client)}
             </div>
           </div>
-          <b className="price">{money(listing.price)}</b>
+          <b className="price">{money(listing.price, { country: client.country, currency: listing.currency })}</b>
         </div>
         <div className="foot">
           <span className="small muted">
-            {listing.beds} bd · {listing.baths} ba · {listing.sqft?.toLocaleString()} sqft
+            {listing.beds} bd · {listing.baths} ba · {area(listing.sqft, listing.area_unit, client)}
           </span>
           <Link className="btn btn-sm" href={`/listings/${listing.id}`} aria-label={`Open ${listing.address}`}>
             Open

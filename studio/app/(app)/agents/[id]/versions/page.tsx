@@ -38,7 +38,7 @@ export default async function VersionsPage({ params, searchParams }: { params: P
               <li key={v.version} className="stack">
                 <div className="row" style={{ justifyContent: "space-between" }}>
                   <span><strong>v{v.version}</strong> {v.version === agent.version ? <span className="badge badge-accent">current</span> : null}{" "}
-                    <small className="tiny faint">{fmtDateTime(v.created_at)}{v.author ? ` · ${v.author}` : ""}{diff.length ? ` · changed ${diff.join(", ")}` : ""} · {v.runs ? `${v.succeeded} of ${v.runs} live runs succeeded` : "no live runs"}</small></span>
+                    <small className="tiny faint">{fmtDateTime(v.created_at, client)}{v.author ? ` · ${v.author}` : ""}{diff.length ? ` · changed ${diff.join(", ")}` : ""} · {v.runs ? `${v.succeeded} of ${v.runs} live runs succeeded` : "no live runs"}</small></span>
                   {v.version !== agent.version && can(user.role, "manage_agents") ? <form action={restoreVersionAction}><input type="hidden" name="agent_id" value={id} /><input type="hidden" name="version" value={v.version} /><button className="btn btn-ghost btn-sm" type="submit">Restore</button></form> : null}
                 </div>
                 <details className="tiny"><summary>Instructions</summary><pre style={{ whiteSpace: "pre-wrap" }}>{v.snapshot.system_prompt || "(none)"}</pre>

@@ -21,7 +21,7 @@ test("public API, webhooks and workspace privacy", { skip: process.env.GOAL_IT !
     usage: await import("../app/api/public/v1/usage/route"),
   };
   const tag = Date.now().toString(36);
-  const mk = async (n: string) => { const r: any = await auth.signUp({ name: `${n} Owner`, email: `${n}-${tag}@x.test`, password: "Passw0rdPPP", confirm: "Passw0rdPPP", company: `${n} Co ${tag}` }); assert.ok(r.ok); return { C: r.user.client_id as string, U: r.user.id as string }; };
+  const mk = async (n: string) => { const r: any = await auth.signUp({ name: `${n} Owner`, email: `${n}-${tag}@x.test`, password: "Passw0rdPPP", confirm: "Passw0rdPPP", company: `${n} Co ${tag}`, profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } }); assert.ok(r.ok); return { C: r.user.client_id as string, U: r.user.id as string }; };
   const A = await mk("pub"), B = await mk("oth");
   const mkKey = async (C: string, U: string, scopes: string[]) => {
     const g = keys.generateKey();

@@ -51,7 +51,7 @@ export async function exportWorkspace(clientId: string): Promise<Record<string, 
     competitor_posts: await q(db, `SELECT p.* FROM competitor_posts p JOIN competitors co ON co.id=p.competitor_id WHERE co.client_id=$1`),
     competitor_reports: await q(db, `SELECT * FROM competitor_reports WHERE client_id=$1`),
   }));
-  const client = await one(`SELECT id, slug, name, timezone, status, created_at FROM clients WHERE id=$1`, [clientId]);
+  const client = await one(`SELECT id, slug, name, timezone, country, currency, content_language, industry, status, created_at FROM clients WHERE id=$1`, [clientId]);
   return { exported_at: new Date().toISOString(), workspace: client, ...out };
 }
 

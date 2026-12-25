@@ -63,7 +63,7 @@ export default async function CompetitorsPage() {
                         {c.last_error ? <div className="tiny danger-text">{c.last_error}</div> : null}
                       </td>
                       <td>{num(c.followers)}</td>
-                      <td>{c.last_synced_at ? fmtTime(new Date(c.last_synced_at)) : "never"}</td>
+                      <td>{c.last_synced_at ? fmtTime(new Date(c.last_synced_at), client) : "never"}</td>
                       <td>
                         <form action={removeCompetitorAction}>
                           <input type="hidden" name="client_id" value={client.id} />
@@ -138,7 +138,7 @@ export default async function CompetitorsPage() {
           )}
           <p className="tiny faint" style={{ marginTop: 12 }}>
             Drafts are written fresh and never reuse a competitor&apos;s wording. They still pass
-            Fair Housing review and your approval before anything is published.
+            the advertising check and your approval before anything is published.
           </p>
         </div>
       </section>

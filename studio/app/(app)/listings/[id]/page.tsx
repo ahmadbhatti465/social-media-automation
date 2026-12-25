@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 
 import { generateKitAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
-import { fmtDate, money, titleCase } from "@/lib/format";
+import { packFor } from "@/lib/industries";
+import { area, fmtDate, money, titleCase } from "@/lib/format";
 import { getListing, getListingKit, resolveClient } from "@/lib/queries";
 import { Icon, ImagePlus } from "../../components/icons";
 
@@ -18,6 +19,7 @@ export default async function ListingDetailPage({
 }) {
   const user = await requireUser();
   const client = await resolveClient(user);
+  if (!packFor(client.industry).hasListings) notFound();
   const { id } = await params;
   const sp = await searchParams;
   const listing = await getListing(id, client.id);
@@ -43,10 +45,10 @@ export default async function ListingDetailPage({
           <h1>{listing.address}</h1>
           <p className="meta">
             <span className="badge">{listing.city}</span>
-            <span className="badge">{money(listing.price)}</span>
+            <span className="badge">{money(listing.price, { country: client.country, currency: listing.currency })}</span>
             <span className="badge">{listing.beds} bd · {listing.baths} ba</span>
-            <span className="badge">{listing.sqft?.toLocaleString()} sqft</span>
-            <span className="badge">listed {fmtDate(listing.list_date)}</span>
+            <span className="badge">{area(listing.sqft, listing.area_unit, client)}</span>
+            <span className="badge">listed {fmtDate(listing.list_date, client)}</span>
           </p>
         </div>
         <div className="actions">

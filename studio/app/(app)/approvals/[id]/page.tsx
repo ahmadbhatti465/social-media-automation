@@ -9,6 +9,7 @@ import {
   updateContentAction,
 } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
+import { packFor } from "@/lib/industries";
 import { fmtDateTime, relative, titleCase } from "@/lib/format";
 import { getContent, resolveClient } from "@/lib/queries";
 import { mediaUrl } from "@/lib/storage";
@@ -51,7 +52,7 @@ export default async function ContentDetailPage({
             <span className="badge">{titleCase(item.type)}</span>
             <span className="badge">{titleCase(item.pillar)}</span>
             <span className="badge">{titleCase(item.status.replace("_", " "))}</span>
-            <span className="tiny faint">updated {relative(item.updated_at)}</span>
+            <span className="tiny faint">updated {relative(item.updated_at, client)}</span>
           </p>
         </div>
         <div className="actions">
@@ -128,15 +129,14 @@ export default async function ContentDetailPage({
               </div>
             ) : (
               <p className="small muted">
-                No Fair Housing issues detected. Equal Housing notice, brokerage and
-                license number are present.
+                No issues found. {packFor(client.industry).policy(client)}
               </p>
             )}
 
             <hr className="hr" />
             <div className="small muted">
               Source: {compliance?.source || "not run"} ·{" "}
-              {compliance?.checked_at ? fmtDateTime(compliance.checked_at) : "—"}
+              {compliance?.checked_at ? fmtDateTime(compliance.checked_at, client) : "—"}
             </div>
           </div>
         </div>
@@ -274,7 +274,7 @@ export default async function ContentDetailPage({
             <hr className="hr" />
             <div className="small muted">
               {item.scheduled_at
-                ? `Scheduled for ${fmtDateTime(item.scheduled_at, client.timezone)}`
+                ? `Scheduled for ${fmtDateTime(item.scheduled_at, client)}`
                 : "Not scheduled. Approving posts immediately."}
             </div>
           </div>

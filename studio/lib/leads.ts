@@ -7,6 +7,7 @@ import { recordBillableSafe } from "./billing/meter";
 import { recordCost } from "./costs";
 import { one } from "./db";
 import { sendEmail } from "./email";
+import { packFor } from "./industries";
 import { getLead } from "./queries";
 import { tOne, tMany, tSql, sOne, sMany, sSql } from "./tenant";
 import { atLocalHour, fromLocalInput, localTime } from "./time";
@@ -455,8 +456,8 @@ export async function handleToolCalls(payload: Record<string, any>) {
         const end = new Date(start.getTime() + 30 * 60_000);
         await sql(
           `INSERT INTO appointments (lead_id, type, slot_at, status, notes)
-           VALUES ($1, 'showing', $2, 'booked', $3)`,
-          [lead.id, start.toISOString(), String(args.notes || "")],
+           VALUES ($1, $4, $2, 'booked', $3)`,
+          [lead.id, start.toISOString(), String(args.notes || ""), packFor(client.industry).appointment],
         );
         await sql(`UPDATE leads SET status = 'booked' WHERE id = $1`, [lead.id]);
         await sql(

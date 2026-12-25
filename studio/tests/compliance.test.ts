@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  BANNED_TERMS,
   checkDisclosures,
   checkRules,
   ensureDisclosures,
 } from "../lib/compliance";
+import { realEstate } from "../lib/industries/real-estate";
 import type { Client } from "../lib/types";
 
 const client = {
@@ -21,6 +21,10 @@ const client = {
   price_range: "$350k – $750k",
   brokerage: "Summit Realty",
   license_no: "TX-000000",
+  country: "US",
+  currency: "USD",
+  content_language: "en",
+  industry: "real-estate",
   monthly_cost_cap_usd: 400,
   created_at: new Date().toISOString(),
 } satisfies Client;
@@ -36,7 +40,7 @@ test("fair housing rules catch steering language", () => {
     "No Section 8 vouchers",
   ];
   for (const text of cases) {
-    assert.ok(checkRules(text).length > 0, `expected a flag for: ${text}`);
+    assert.ok(checkRules(text, client).length > 0, `expected a flag for: ${text}`);
   }
 });
 
@@ -48,13 +52,14 @@ test("factual property copy passes the rule engine", () => {
     "Primary bedroom with an ensuite and walk-in closet.",
   ];
   for (const text of clean) {
-    assert.deepEqual(checkRules(text), [], `unexpected flag for: ${text}`);
+    assert.deepEqual(checkRules(text, client), [], `unexpected flag for: ${text}`);
   }
 });
 
 test("every banned term is represented in the rule set", () => {
-  assert.ok(BANNED_TERMS.includes("family-friendly"));
-  assert.ok(BANNED_TERMS.length >= 10);
+  const terms = realEstate.rules(client).map((r) => r.term);
+  assert.ok(terms.includes("family-friendly"));
+  assert.ok(terms.length >= 10);
 });
 
 test("disclosure check requires brokerage, license and Equal Housing", () => {

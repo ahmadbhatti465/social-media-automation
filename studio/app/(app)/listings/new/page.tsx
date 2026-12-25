@@ -1,7 +1,10 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 
 import { createListingAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
+import { packFor } from "@/lib/industries";
+import { areaUnitFor } from "@/lib/locale";
 import { resolveClient } from "@/lib/queries";
 
 import { PhotoUploader } from "../../components/photo-uploader";
@@ -29,6 +32,7 @@ const OUTPUTS: { icon: React.ReactNode; label: string; note: string }[] = [
 export default async function NewListingPage() {
   const user = await requireUser();
   const client = await resolveClient(user);
+  if (!packFor(client.industry).hasListings) notFound();
 
   return (
     <>
@@ -78,13 +82,13 @@ export default async function NewListingPage() {
                 </div>
                 <div className="field">
                   <label className="label" htmlFor="state">
-                    State
+                    State / region
                   </label>
-                  <input id="state" name="state" className="input" placeholder="TX" />
+                  <input id="state" name="state" className="input" />
                 </div>
                 <div className="field">
                   <label className="label" htmlFor="zip">
-                    ZIP
+                    Postal code
                   </label>
                   <input id="zip" name="zip" className="input" />
                 </div>
@@ -96,7 +100,7 @@ export default async function NewListingPage() {
                     Price
                   </label>
                   <div className="input-wrap">
-                    <span className="affix wide">US$</span>
+                    <span className="affix wide">{client.currency}</span>
                     <input
                       id="price"
                       name="price"
@@ -108,7 +112,7 @@ export default async function NewListingPage() {
                 </div>
                 <div className="field">
                   <label className="label" htmlFor="mls_id">
-                    MLS #
+                    Listing reference
                   </label>
                   <input id="mls_id" name="mls_id" className="input" />
                 </div>
@@ -142,7 +146,7 @@ export default async function NewListingPage() {
                 </div>
                 <div className="field">
                   <label className="label" htmlFor="sqft">
-                    Square feet
+                    {areaUnitFor(client.country) === "sqm" ? "Square metres" : "Square feet"}
                   </label>
                   <input id="sqft" name="sqft" type="number" className="input" />
                 </div>

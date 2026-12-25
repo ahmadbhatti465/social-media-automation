@@ -14,8 +14,8 @@ test("platform foundation: tenancy, keys, audit, invites", { skip: process.env.G
   const m = await import("../lib/members");
   const { signUp } = await import("../lib/auth");
   const tag = Date.now().toString(36);
-  const a = await signUp({ name: "Alice A", email: `alice-${tag}@a.test`, password: "Passw0rdAAA", confirm: "Passw0rdAAA", company: "A Co" });
-  const b = await signUp({ name: "Bob B", email: `bob-${tag}@b.test`, password: "Passw0rdBBB", confirm: "Passw0rdBBB", company: "B Co" });
+  const a = await signUp({ name: "Alice A", email: `alice-${tag}@a.test`, password: "Passw0rdAAA", confirm: "Passw0rdAAA", company: "A Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
+  const b = await signUp({ name: "Bob B", email: `bob-${tag}@b.test`, password: "Passw0rdBBB", confirm: "Passw0rdBBB", company: "B Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
   assert.ok(a.ok && b.ok);
   const A = (a as any).user.client_id, B = (b as any).user.client_id;
 

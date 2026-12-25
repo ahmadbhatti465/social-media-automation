@@ -2,7 +2,10 @@ import OpenAI from "openai";
 
 import * as mock from "./mock";
 import { untrusted } from "./competitor-score";
+import { packFor } from "./industries";
+import { countryName, writeIn } from "./locale";
 import { prompt } from "./prompts";
+import type { Subject } from "./industries/types";
 import type { Client, ComplianceFlag, Lead } from "./types";
 
 export const MOCK_MODE =
@@ -19,15 +22,19 @@ function oa(): OpenAI {
 
 export function brandContext(c: Client): string {
   const b = c.brand_json || {};
+  const pack = packFor(c.industry);
+  const required = pack.disclosures(c).map((d) => d.text).join(" · ");
   return [
-    `Business: ${c.name} (${c.brokerage || "independent"})`,
-    `Market: ${b.city || "unknown"}`,
-    `Neighborhoods: ${(b.neighborhoods || []).join(", ") || "n/a"}`,
-    `Offer: ${c.offer}`,
-    `Price band: ${c.price_range}`,
+    `Business: ${c.name}${c.brokerage && c.brokerage !== c.name ? ` (${c.brokerage})` : ""}`,
+    `Market: ${[b.city, countryName(c.country)].filter(Boolean).join(", ")}`,
+    `${pack.labels.areas}: ${(b.neighborhoods || []).join(", ") || "n/a"}`,
+    `Offer: ${c.offer || "not stated"}`,
+    `${pack.labels.price}: ${c.price_range || "not stated"} (currency ${c.currency})`,
     `Voice: ${b.voice || "warm, direct, no hype"}`,
     `Content pillars: ${(b.pillars || []).join(", ")}`,
-    `Compliance: Fair Housing applies. Equal Housing Opportunity. License ${c.license_no}.`,
+    ...pack.context(c),
+    ...(required ? [`Required on every post: ${required}`] : []),
+    `Language: ${writeIn(c)}`,
   ].join("\n");
 }
 
@@ -45,13 +52,13 @@ async function json<T>(system: string, user: string, temperature = 0.7): Promise
   return JSON.parse(raw) as T;
 }
 
-const FALLBACK_IDEAS = `You are a senior real estate social strategist. Write scroll-stopping, honest content. Never invent statistics. Return ONLY valid JSON.`;
+const FALLBACK_IDEAS = `You are a senior social media strategist. Write scroll-stopping, honest content. Never invent statistics. Return ONLY valid JSON.`;
 
 export async function generateIdeas(c: Client, count: number): Promise<mock.Idea[]> {
   if (MOCK_MODE) return mock.ideas(c, count);
 
   try {
-    const system = (await prompt("content-ideas")) || FALLBACK_IDEAS;
+    const system = (await prompt(packFor(c.industry).prompts.ideas)) || FALLBACK_IDEAS;
     const data = await json<{ ideas: mock.Idea[] }>(
       system,
       `${brandContext(c)}
@@ -63,7 +70,7 @@ For each return:
  "media_prompt":"detailed visual prompt, vertical 9:16, no text overlays",
  "platforms":["instagram","facebook","tiktok","youtube","linkedin"]}
 
-Rules: one educational, one neighborhood/community, one proof or behind-the-scenes.
+Rules: one educational, one local/community, one proof or behind-the-scenes.
 Never fabricate statistics, client names, or reviews.
 Return {"ideas":[...]}`,
     );
@@ -89,7 +96,7 @@ export async function writeCopy(
   if (MOCK_MODE) return mock.copy(c, idea);
 
   try {
-    const system = (await prompt("hashtags")) || FALLBACK_IDEAS;
+    const system = (await prompt(packFor(c.industry).prompts.copy)) || FALLBACK_IDEAS;
     const data = await json<CopyResult>(
       system,
       `${brandContext(c)}
@@ -102,7 +109,7 @@ Return final publish-ready copy:
 {"caption":"the final caption","bio_line":"one-line summary",
  "hashtags":{"default":[...],"instagram":[...],"tiktok":[...],"linkedin":[...],"youtube":[...],"x":[...],"facebook":[...]}}
 
-Hashtags must be real, niche-relevant, and start with #.`,
+Hashtags must be real, niche-relevant, and start with #. bio_line is read by customers too.`,
       0.6,
     );
     if (!data.caption) throw new Error("empty copy");
@@ -146,7 +153,7 @@ export async function scoreLead(
   if (MOCK_MODE) return mock.scoreLead(lead);
 
   try {
-    const system = (await prompt("lead-score")) || FALLBACK_IDEAS;
+    const system = (await prompt(packFor(c.industry).prompts.score)) || FALLBACK_IDEAS;
     const data = await json<{ score: number; reasons: string[] }>(
       system,
       `${brandContext(c)}
@@ -180,7 +187,7 @@ export async function summarizeCall(
   if (MOCK_MODE) return mock.summarize(transcript);
   try {
     return await json<{ summary: string; outcome: string }>(
-      "You summarize real estate sales calls. Return ONLY valid JSON.",
+      "You summarize sales calls. The transcript may be in any language; write the summary in English. Return ONLY valid JSON.",
       `Transcript:\n${transcript.slice(0, 12000)}\n\nReturn {"summary":"3 sentences max","outcome":"booked|callback|not_interested|voicemail|no_answer|unknown"}`,
       0.2,
     );
@@ -196,47 +203,50 @@ export async function writeOutreach(
   lead: Lead,
   channel: string,
 ): Promise<{ subject: string; body: string }> {
-  if (MOCK_MODE) return mock.outreach(lead, channel);
+  if (MOCK_MODE) return mock.outreach(lead, channel, c);
   try {
     return await json<{ subject: string; body: string }>(
-      "You write short, specific real estate outreach. One clear ask. Never invent facts. Return ONLY valid JSON.",
+      "You write short, specific messages to people who asked a business to contact them. One clear ask. Never invent facts. Return ONLY valid JSON.",
       `${brandContext(c)}\n\nLead: ${lead.contact_name} — ${lead.city}\nNotes: ${lead.notes}\nChannel: ${channel}\nReturn {"subject":"email only, else empty","body":"under 120 words"}`,
     );
   } catch (err) {
     console.error("writeOutreach failed:", err);
     if (process.env.NODE_ENV === "production") throw err;
-    return mock.outreach(lead, channel);
+    return mock.outreach(lead, channel, c);
   }
 }
 
 export async function writeListingCopy(
   c: Client,
-  p: { address: string; price: number; beds: number; baths: number; sqft: number; city: string },
+  p: { address: string; price: number; currency: string; beds: number; baths: number; size: number; size_unit: "sqft" | "sqm"; city: string },
 ): Promise<ReturnType<typeof mock.listingCopy>> {
-  if (MOCK_MODE) return mock.listingCopy(p.address, p.price, p.beds, p.baths, p.sqft);
+  if (MOCK_MODE) return mock.listingCopy(c, p);
   try {
     const system = (await prompt("listing-copy")) || FALLBACK_IDEAS;
     return await json<ReturnType<typeof mock.listingCopy>>(
       system,
-      `${brandContext(c)}\n\nProperty: ${JSON.stringify(p)}\n\nReturn {"caption":"...","hashtags":["#..."],"email_subject":"...","gbp_post":"...","marketplace":"..."}. Include brokerage, license and Equal Housing Opportunity in the caption.`,
+      `${brandContext(c)}\n\nProperty: ${JSON.stringify(p)}\n\nReturn {"caption":"...","hashtags":["#..."],"email_subject":"...","gbp_post":"...","marketplace":"..."}. End the caption with the "Required on every post" line.`,
       0.6,
     );
   } catch (err) {
     console.error("writeListingCopy failed:", err);
     if (process.env.NODE_ENV === "production") throw err;
-    return mock.listingCopy(p.address, p.price, p.beds, p.baths, p.sqft);
+    return mock.listingCopy(c, p);
   }
 }
 
 export async function reviewCompliance(
   text: string,
+  who: Subject,
 ): Promise<{ passed: boolean; flags: ComplianceFlag[] }> {
   if (MOCK_MODE) return { passed: true, flags: [] };
+  const review = packFor(who.industry).review(who);
   try {
-    const system = (await prompt("fair-housing-review")) || FALLBACK_IDEAS;
+    const system = await prompt(review.prompt);
+    if (!system) throw new Error(`prompts/${review.prompt}.md is missing`); // a reviewer without its rules would pass anything
     const data = await json<{ passed: boolean; flags: ComplianceFlag[] }>(
       system,
-      `Review this real estate marketing copy for Fair Housing and advertising violations.\n\n"""${text}"""\n\nReturn {"passed":true|false,"flags":[{"term":"exact phrase","reason":"why","suggestion":"rewrite"}]}`,
+      `${review.ask}\n\n"""${text}"""\n\nReturn {"passed":true|false,"flags":[{"term":"exact phrase","reason":"why","suggestion":"rewrite"}]}`,
       0.1,
     );
     return {
@@ -250,7 +260,7 @@ export async function reviewCompliance(
       flags: [
         {
           term: "compliance review unavailable",
-          reason: "LLM Fair Housing review errored and cannot be trusted.",
+          reason: "The model review errored and cannot be trusted.",
           suggestion: "Retry the compliance check or perform a manual review before approving.",
         },
       ],
@@ -276,7 +286,7 @@ export async function analyzeCompetitors(
   ideaCount: number,
 ): Promise<CompetitorAnalysis | null> {
   if (MOCK_MODE) return null;
-  const system = (await prompt("content-ideas")) || FALLBACK_IDEAS;
+  const system = (await prompt(packFor(c.industry).prompts.ideas)) || FALLBACK_IDEAS;
   const data = await json<CompetitorAnalysis>(
     system,
     `${brandContext(c)}
@@ -300,7 +310,8 @@ Return {"patterns":["what the winners have in common"],
 "media_prompt":"vertical 9:16 visual, no text overlays","platforms":["instagram","facebook","tiktok"]}]}
 
 Rules: never reuse a competitor's wording, never claim their results as ours, never invent
-statistics or testimonials. Every idea must be specific to our market and follow Fair Housing rules.`,
+statistics or testimonials. Every idea must be specific to our market. Write patterns, gaps and suggestions in English for our team;
+only the hook, caption and script follow the language rule.`,
     0.7,
   );
   return {

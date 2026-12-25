@@ -59,7 +59,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
           <ul className="stack card-pad">
             {runs.map((r) => (
               <li key={r.id} className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-                <span><Link href={`/runs/${r.id}`}>{(r.input.instruction ?? "").slice(0, 70) || r.id.slice(0, 8)}</Link> <small className="tiny faint">{fmtTime(r.created_at)} · ${r.cost_usd.toFixed(3)}</small></span>
+                <span><Link href={`/runs/${r.id}`}>{(r.input.instruction ?? "").slice(0, 70) || r.id.slice(0, 8)}</Link> <small className="tiny faint">{fmtTime(r.created_at, client)} · ${r.cost_usd.toFixed(3)}</small></span>
                 <span className={`badge ${STATUS_BADGE[r.status] ?? ""}`}>{r.status.replace("_", " ").toLowerCase()}</span>
               </li>
             ))}

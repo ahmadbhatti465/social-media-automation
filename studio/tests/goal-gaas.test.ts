@@ -5,6 +5,8 @@ import { gate } from "../lib/agents/risk";
 import { encryptSecret, decryptSecret } from "../lib/crypto";
 import { backoffMs, idempotencyKey, withRetry, RateLimitedError } from "../lib/agents/retry";
 
+const who = { country: "US", industry: "general" };
+
 test("terminal states have no exits; FAILED reachable from active states", () => {
   for (const s of GOAL_STATUSES) {
     if (s === "COMPLETED" || s === "FAILED") assert.equal(canTransition(s, "QUEUED"), false);
@@ -60,11 +62,11 @@ import { deterministicCheck } from "../lib/agents/critic";
 import { extractJson } from "../lib/llm";
 
 test("critic flags banned words, over-limit and empty posts", () => {
-  assert.deepEqual(deterministicCheck({ platform: "x", text: "ok post", bannedWords: ["cheap"] }), []);
-  assert.match(deterministicCheck({ platform: "x", text: "So CHEAP!", bannedWords: ["cheap"] })[0], /banned/);
-  assert.match(deterministicCheck({ platform: "x", text: "a".repeat(281), bannedWords: [] })[0], /limit/);
-  assert.equal(deterministicCheck({ platform: "x", text: "cheapest", bannedWords: ["cheap"] }).length, 0); // whole-word
-  assert.ok(deterministicCheck({ platform: "x", text: "  ", bannedWords: [] }).length);
+  assert.deepEqual(deterministicCheck({ platform: "x", text: "ok post", bannedWords: ["cheap"], who }), []);
+  assert.match(deterministicCheck({ platform: "x", text: "So CHEAP!", bannedWords: ["cheap"], who })[0], /banned/);
+  assert.match(deterministicCheck({ platform: "x", text: "a".repeat(281), bannedWords: [], who })[0], /limit/);
+  assert.equal(deterministicCheck({ platform: "x", text: "cheapest", bannedWords: ["cheap"], who }).length, 0); // whole-word
+  assert.ok(deterministicCheck({ platform: "x", text: "  ", bannedWords: [], who }).length);
 });
 
 test("extractJson handles prose, braces in strings and rejects garbage", () => {

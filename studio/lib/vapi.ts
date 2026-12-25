@@ -1,3 +1,4 @@
+import { packFor, workspaceLabel } from "./industries";
 import { prompt } from "./prompts";
 import { assertConfigured, simulated } from "./providers";
 import { tSql } from "./tenant";
@@ -22,7 +23,7 @@ const TOOLS = [
     type: "function",
     function: {
       name: "get_availability",
-      description: "Get the next open showing or consult slots.",
+      description: "Get the next open appointment slots.",
       parameters: { type: "object", properties: {} },
     },
     server: { url: WEBHOOK, secret: process.env.VAPI_WEBHOOK_SECRET || "" },
@@ -80,11 +81,11 @@ const TOOLS = [
 ];
 
 export async function assistantPayload(client: Client): Promise<Record<string, unknown>> {
-  const basePrompt = await prompt("call-agent");
+  const basePrompt = await prompt(packFor(client.industry).prompts.call);
   const system =
     (basePrompt ||
-      "You are a real estate assistant. Disclose you are an AI in the first sentence.") +
-    `\n\nBUSINESS\n${client.name} · ${client.brokerage} · Lic. ${client.license_no}\nOffer: ${client.offer}\nMarket: ${client.brand_json?.city ?? ""}\n`;
+      "You are a business's assistant. Disclose you are an AI in the first sentence.") +
+    `\n\nBUSINESS\n${workspaceLabel(client)}\nOffer: ${client.offer}\nMarket: ${client.brand_json?.city ?? ""}\n`;
 
   return {
     name: `${client.name} Assistant`,

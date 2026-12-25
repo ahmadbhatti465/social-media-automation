@@ -197,14 +197,14 @@ export function mockSource(platform: string, handle: string, now = new Date()): 
   for (const ch of handle) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
   const topics = [
-    "First-time buyer mistakes that cost thousands",
-    "What your home inspection really means",
+    "First-time customer mistakes that cost thousands",
+    "What the small print really means",
     "Neighborhood tour: where the best coffee is",
-    "Mortgage rates explained in 30 seconds",
-    "Staging tips that sold this house in 4 days",
-    "Closing costs nobody warns you about",
-    "Home buying checklist for your first offer",
-    "Day in the life of a local real estate agent",
+    "Our prices explained in 30 seconds",
+    "The tip that saved this customer 4 days",
+    "Hidden costs nobody warns you about",
+    "A checklist for your first visit",
+    "Day in the life of a local business owner",
   ];
   const followers = 5000 + Math.floor(rnd() * 40000);
   const posts = topics.map((t, i): NormalizedPost => {

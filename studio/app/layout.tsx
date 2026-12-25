@@ -3,6 +3,8 @@ import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 
 import "./globals.css";
 
+import { APP_NAME, TAGLINE } from "@/lib/brand";
+
 import UIShell from "./ui-shell";
 import { THEME_INIT_SCRIPT } from "./theme";
 
@@ -18,9 +20,9 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Studio — Real Estate Automation",
+  title: `${APP_NAME} — ${TAGLINE}`,
   description:
-    "Approval queue, listing launch kits, speed-to-lead and reporting for a real estate agent.",
+    "Plans campaigns, writes posts in your voice and language, asks before it publishes, and shows what it earned you.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

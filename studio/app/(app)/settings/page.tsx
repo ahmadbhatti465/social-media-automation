@@ -3,6 +3,8 @@ import Link from "next/link";
 import { saveSettingsAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
 import { tMany } from "@/lib/tenant";
+import { INDUSTRIES, packFor } from "@/lib/industries";
+import { COUNTRIES, CURRENCIES, LANGUAGES } from "@/lib/locale";
 import { resolveClient } from "@/lib/queries";
 import { can } from "@/lib/rbac";
 import { ChevronRight, CreditCard, Icon, Shield } from "../components/icons";
@@ -29,6 +31,7 @@ export default async function SettingsPage({
 
   const mock = process.env.MOCK_MODE !== "false";
   const brand = client.brand_json || {};
+  const pack = packFor(client.industry);
   const zones = [...new Set([client.timezone, "UTC", ...Intl.supportedValuesOf("timeZone")])].sort();
 
   return (
@@ -59,15 +62,53 @@ export default async function SettingsPage({
 
             <div className="field">
               <label className="label" htmlFor="name">
-                Agent name
+                {pack.labels.name}
               </label>
               <input id="name" name="name" className="input" defaultValue={client.name} />
             </div>
 
             <div className="form-row">
               <div className="field">
+                <label className="label" htmlFor="country">
+                  Country
+                </label>
+                <select id="country" name="country" className="select" defaultValue={client.country}>
+                  {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="industry">
+                  Line of business
+                </label>
+                <select id="industry" name="industry" className="select" defaultValue={client.industry}>
+                  {INDUSTRIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label className="label" htmlFor="content_language">
+                  Language of your posts
+                </label>
+                <select id="content_language" name="content_language" className="select" defaultValue={client.content_language}>
+                  {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="currency">
+                  Currency
+                </label>
+                <select id="currency" name="currency" className="select" defaultValue={client.currency}>
+                  {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+            </div>
+            <p className="tiny faint" style={{ marginTop: 0 }}>Country and line of business decide which advertising rules your posts are checked against.</p>
+
+            <div className="form-row">
+              <div className="field">
                 <label className="label" htmlFor="brokerage">
-                  Brokerage
+                  {pack.labels.company}
                 </label>
                 <input
                   id="brokerage"
@@ -78,7 +119,7 @@ export default async function SettingsPage({
               </div>
               <div className="field">
                 <label className="label" htmlFor="license_no">
-                  License number
+                  {pack.labels.license}
                 </label>
                 <input
                   id="license_no"
@@ -92,7 +133,7 @@ export default async function SettingsPage({
             <div className="form-row">
               <div className="field">
                 <label className="label" htmlFor="city">
-                  Market city
+                  {pack.labels.city}
                 </label>
                 <input
                   id="city"
@@ -103,7 +144,7 @@ export default async function SettingsPage({
               </div>
               <div className="field">
                 <label className="label" htmlFor="price_range">
-                  Price band
+                  {pack.labels.price}
                 </label>
                 <input
                   id="price_range"
@@ -136,7 +177,7 @@ export default async function SettingsPage({
 
             <div className="field">
               <label className="label" htmlFor="neighborhoods">
-                Neighborhoods (comma separated)
+                {pack.labels.areas} (comma separated)
               </label>
               <input
                 id="neighborhoods"
@@ -253,8 +294,7 @@ export default async function SettingsPage({
             <div className="notice-top" style={{ margin: 0 }}>
               <Shield size={16} />
               <p className="small muted">
-                Fair Housing rules, Equal Housing notice, brokerage and license are
-                enforced on every asset. The gate cannot be turned off from the UI.
+                {pack.policy(client)} This check cannot be turned off.
               </p>
             </div>
           </div>

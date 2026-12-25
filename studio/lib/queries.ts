@@ -21,6 +21,13 @@ export async function listClients(): Promise<Client[]> {
   return many<Client>(`SELECT * FROM clients ORDER BY created_at ASC`);
 }
 
+/** The whole workspace row, for background work that only has an id. */
+export async function getWorkspace(clientId: string): Promise<Client> {
+  const c = await one<Client>(`SELECT * FROM clients WHERE id = $1`, [clientId]);
+  if (!c) throw new Error("workspace not found");
+  return c;
+}
+
 export async function resolveClient(
   user: SessionUser,
   requestedId?: string | null,
@@ -155,7 +162,7 @@ export async function listAppointments(clientId: string): Promise<Appointment[]>
 export async function listListings(clientId: string): Promise<Listing[]> {
   return tMany<Listing>(
     clientId,
-    `SELECT l.*, p.address, p.city, p.price, p.beds, p.baths, p.sqft, p.photos,
+    `SELECT l.*, p.address, p.city, p.price, p.beds, p.baths, p.sqft, p.area_unit, p.currency, p.photos,
             k.status AS kit_status, k.id AS kit_id
        FROM listings l
        JOIN properties p ON p.id = l.property_id
@@ -172,7 +179,7 @@ export async function listListings(clientId: string): Promise<Listing[]> {
 export async function getListing(id: string, clientId: string): Promise<Listing | null> {
   return tOne<Listing>(
     clientId,
-    `SELECT l.*, p.address, p.city, p.price, p.beds, p.baths, p.sqft, p.photos,
+    `SELECT l.*, p.address, p.city, p.price, p.beds, p.baths, p.sqft, p.area_unit, p.currency, p.photos,
             k.status AS kit_status, k.id AS kit_id
        FROM listings l
        JOIN properties p ON p.id = l.property_id

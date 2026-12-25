@@ -30,7 +30,7 @@ export default async function MembersPage() {
               const editable = m.user_id !== user.id && roleRank(m.role) < roleRank(user.role);
               return (
                 <li key={m.user_id} className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-                  <span><strong>{m.name || m.email}</strong> <small className="tiny faint" style={{ display: "block" }}>{m.email} · {m.last_login_at ? `seen ${fmtTime(m.last_login_at)}` : "never signed in"}</small></span>
+                  <span><strong>{m.name || m.email}</strong> <small className="tiny faint" style={{ display: "block" }}>{m.email} · {m.last_login_at ? `seen ${fmtTime(m.last_login_at, client)}` : "never signed in"}</small></span>
                   {editable ? (
                     <span className="row controls">
                       <form action={changeRoleAction} className="row controls">
@@ -52,7 +52,7 @@ export default async function MembersPage() {
           {invites.length ? <ul className="stack card-pad">
             {invites.map((i) => (
               <li key={i.id} className="row" style={{ justifyContent: "space-between" }}>
-                <span className="tiny">{i.email} · {i.role} · expires {fmtTime(i.expires_at)}</span>
+                <span className="tiny">{i.email} · {i.role} · expires {fmtTime(i.expires_at, client)}</span>
                 <form action={revokeInviteAction}><input type="hidden" name="id" value={i.id} /><button className="btn btn-ghost" type="submit">Revoke</button></form>
               </li>
             ))}

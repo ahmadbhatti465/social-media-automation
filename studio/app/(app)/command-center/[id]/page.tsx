@@ -5,7 +5,7 @@ import { withTenant } from "@/lib/tenant";
 import { requireUser } from "@/lib/auth";
 import { resolveClient } from "@/lib/queries";
 import { getGoal, goalCostUsd, goalPosts } from "@/lib/goals/queries";
-import { fmtDateTime, titleCase } from "@/lib/format";
+import { fmtDateTime, usd, titleCase } from "@/lib/format";
 import { Icon } from "../../components/icons";
 import { statusBadge } from "../status-badge";
 import { AgentStream } from "./stream";
@@ -34,7 +34,7 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
         <div>
           <Link className="back-link" href="/command-center"><Icon name="arrow-left" size={14} />All goals</Link>
           <h1>{goal.objective}</h1>
-          <p className="meta">{statusBadge(goal.status)} {goal.platforms.map(titleCase).join(", ")} · AI cost ${cost.toFixed(2)} of ${Number(goal.cost_cap_usd).toFixed(0)} cap</p>
+          <p className="meta">{statusBadge(goal.status)} {goal.platforms.map(titleCase).join(", ")} · AI cost {usd(cost, client, 2)} of {usd(goal.cost_cap_usd, client)} cap</p>
           {goal.status === "FAILED" ? <p className="tiny danger-text">{goal.failure_reason}</p> : null}
         </div>
       </div>
@@ -50,7 +50,7 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
             return (
               <article key={p.id} className="card card-pad stack">
                 <div className="row" style={{ justifyContent: "space-between" }}>
-                  <strong>{titleCase(p.platform)} · {p.scheduled_at ? fmtDateTime(p.scheduled_at, client.timezone) : "unscheduled"}</strong>
+                  <strong>{titleCase(p.platform)} · {p.scheduled_at ? fmtDateTime(p.scheduled_at, client) : "unscheduled"}</strong>
                   <span>
                     <span className="badge badge-warn">High risk</span>{" "}
                     <span className={`badge ${p.approval_status === "approved" ? "badge-ok" : p.approval_status === "rejected" ? "badge-danger" : "badge-outline"}`}>{p.approval_status}</span>{" "}
@@ -111,7 +111,7 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
             <thead><tr><th>Impressions</th><th>Reach</th><th>Clicks</th><th>Engagement rate</th><th>Leads</th><th>AI cost</th><th>Cost / lead</th></tr></thead>
             <tbody><tr>
               <td>{sum("impressions")}</td><td>{sum("reach")}</td><td>{sum("clicks")}</td><td>{eng}%</td><td>{sum("leads")}</td>
-              <td>${cost.toFixed(2)}</td><td>{sum("leads") ? `$${(cost / sum("leads")).toFixed(2)}` : "—"}</td>
+              <td>{usd(cost, client, 2)}</td><td>{sum("leads") ? usd(cost / sum("leads"), client, 2) : "—"}</td>
             </tr></tbody>
           </table></div>
           {published.length === 0 ? <p className="tiny faint">Metrics appear after posts are published and monitored.</p> : null}

@@ -21,7 +21,7 @@ test("automation: each workspace on its own clock, once per slot, and only its o
 
   const tag = Date.now().toString(36);
   const join = async (n: string, timezone: string) => {
-    const r: any = await signUp({ name: n, email: `${n}-${tag}@x.test`, password: "Passw0rdAUT", confirm: "Passw0rdAUT", company: `${n} ${tag}` });
+    const r: any = await signUp({ name: n, email: `${n}-${tag}@x.test`, password: "Passw0rdAUT", confirm: "Passw0rdAUT", company: `${n} ${tag}`, profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
     assert.ok(r.ok);
     await pool.query(`UPDATE clients SET timezone=$2, brand_json = brand_json || '{"city":"Austin"}' WHERE id=$1`, [r.user.client_id, timezone]);
     return { user: r.user.id as string, client: (await one<any>(`SELECT * FROM clients WHERE id=$1`, [r.user.client_id]))! };

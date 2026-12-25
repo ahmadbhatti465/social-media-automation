@@ -1,11 +1,16 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { signupAction } from "@/lib/actions";
 import { getSessionUser } from "@/lib/auth";
+import { APP_NAME } from "@/lib/brand";
+import { INDUSTRIES } from "@/lib/industries";
+import { COUNTRIES, guessPlace, LANGUAGES } from "@/lib/locale";
 
 import AuthShell from "../auth-shell";
 import { PasswordInput } from "../auth-password";
+import { BrowserTimeZone } from "../browser-time-zone";
 import { Icon } from "../(app)/components/icons";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +21,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   password: "Use at least 8 characters, including a letter and a number.",
   "password-match": "Those passwords do not match.",
   company: "That company name is too long.",
+  profile: "Choose your country and line of business.",
   exists: "An account with that email already exists. Sign in instead.",
   rate: "Too many signups from this network. Try again later.",
   server: "We could not create the account. Please try again.",
@@ -30,6 +36,7 @@ export default async function SignupPage({
   if (user) redirect("/");
 
   const sp = await searchParams;
+  const guess = guessPlace((await headers()).get("accept-language"));
   const error = sp.error ? ERROR_MESSAGES[sp.error] || ERROR_MESSAGES.server : "";
 
   return (
@@ -39,13 +46,13 @@ export default async function SignupPage({
           Your workspace, ready in a minute. <em>Your rules, from day one.</em>
         </>
       }
-      sub="Create your Studio account to run content, listings, leads and calls from one place, with a human approving every post."
+      sub="Run your posts, campaigns and leads from one place, in any language, with a human approving every post."
       bullets={[
-        "A private workspace scoped to your brokerage.",
-        "Your brand voice, market and content pillars saved on day one.",
+        "A private workspace for your business.",
+        "Your brand voice, market and topics saved on day one.",
         "Nothing publishes until you approve it.",
       ]}
-      footer="Private workspace · Password-protected · Fair Housing gates on by default"
+      footer="Private workspace · Password-protected · Advertising checks on by default"
     >
       <div className="card card-pad login-panel animate-in delay-75">
         <div className="login-intro">
@@ -64,6 +71,7 @@ export default async function SignupPage({
         ) : null}
 
         <form action={signupAction} className="login-form">
+          <BrowserTimeZone />
           <div className="field">
             <label className="label" htmlFor="name">
               Full name
@@ -73,7 +81,7 @@ export default async function SignupPage({
               name="name"
               type="text"
               className="input"
-              placeholder="Jordan Ellis"
+              placeholder="Your name"
               defaultValue={sp.name || ""}
               autoComplete="name"
               maxLength={80}
@@ -91,7 +99,7 @@ export default async function SignupPage({
               name="email"
               type="email"
               className="input"
-              placeholder="agent@example.com"
+              placeholder="you@example.com"
               defaultValue={sp.email || ""}
               autoComplete="email"
               maxLength={254}
@@ -102,33 +110,46 @@ export default async function SignupPage({
           <div className="form-row">
             <div className="field">
               <label className="label" htmlFor="company">
-                Brokerage / team <span className="label-optional">optional</span>
+                Business name <span className="label-optional">optional</span>
               </label>
               <input
                 id="company"
                 name="company"
                 type="text"
                 className="input"
-                placeholder="Summit Realty"
+                placeholder="Your business"
                 defaultValue={sp.company || ""}
                 autoComplete="organization"
                 maxLength={120}
               />
             </div>
             <div className="field">
-              <label className="label" htmlFor="city">
-                Market city <span className="label-optional">optional</span>
+              <label className="label" htmlFor="industry">
+                Line of business
               </label>
-              <input
-                id="city"
-                name="city"
-                type="text"
-                className="input"
-                placeholder="Austin"
-                defaultValue={sp.city || ""}
-                autoComplete="address-level2"
-                maxLength={80}
-              />
+              <select id="industry" name="industry" className="select" defaultValue={sp.industry || "general"} required>
+                {INDUSTRIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="field">
+              <label className="label" htmlFor="country">
+                Country
+              </label>
+              <select id="country" name="country" className="select" defaultValue={sp.country || guess.country} required>
+                <option value="" disabled>Choose…</option>
+                {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label className="label" htmlFor="content_language">
+                Language of your posts
+              </label>
+              <select id="content_language" name="content_language" className="select" defaultValue={sp.language || guess.language} required>
+                {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+              </select>
             </div>
           </div>
 
@@ -178,8 +199,8 @@ export default async function SignupPage({
         </Link>
 
         <p className="tiny faint login-terms">
-          By creating an account you agree to keep Fair Housing and TCPA rules in
-          every asset. Studio enforces them in the approval gate.
+          You stay responsible for what you publish. {APP_NAME} checks every post
+          against the advertising rules for your country and line of business.
         </p>
       </div>
     </AuthShell>

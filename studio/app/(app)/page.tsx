@@ -4,7 +4,9 @@ import { Funnel } from "./components/funnel";
 import { StatCard } from "./components/stat-card";
 import { requireUser } from "@/lib/auth";
 import { timeOfDay } from "@/lib/time";
-import { fmtDateTime, money, relative, titleCase } from "@/lib/format";
+import { packFor } from "@/lib/industries";
+import { fmtDateTime, usd, relative, titleCase } from "@/lib/format";
+import type { Client } from "@/lib/types";
 import {
   analytics,
   listAppointments,
@@ -45,6 +47,7 @@ export default async function DashboardPage() {
     ]);
 
   const upcoming = appointments.filter((a) => new Date(a.slot_at) > new Date()).slice(0, 4);
+  const { hasListings } = packFor(client.industry);
   const mtd = stats.funnel?.cost_month ?? 0;
 
   return (
@@ -55,9 +58,9 @@ export default async function DashboardPage() {
           <p>The system did this much this week. Here is what needs your attention.</p>
         </div>
         <div className="actions">
-          <Link className="btn" href="/listings/new">
+          <Link className="btn" href={hasListings ? "/listings/new" : "/command-center"}>
             <Plus size={14} />
-            New listing
+            {hasListings ? "New listing" : "New campaign"}
           </Link>
           <Link className="btn btn-primary" href="/approvals">
             Review {pending ? `${pending} drafts` : "queue"}
@@ -82,7 +85,7 @@ export default async function DashboardPage() {
           icon={<Calendar />}
           href="/calendar"
         />
-        <StatCard value={money(mtd)} label="API spend · this month" sub={`Cap ${money(client.monthly_cost_cap_usd)}`} icon={<DollarSign />} href="/analytics" />
+        <StatCard value={usd(mtd, client)} label="AI spend · this month" sub={`Cap ${usd(client.monthly_cost_cap_usd, client)}`} icon={<DollarSign />} href="/analytics" />
       </div>
 
       <div className="grid grid-main">
@@ -97,8 +100,8 @@ export default async function DashboardPage() {
           ]} />
         </div>
         <div className="col stagger">
-          <UpcomingAppointmentsCard upcoming={upcoming} />
-          <RecentCallsCard calls={calls} />
+          <UpcomingAppointmentsCard upcoming={upcoming} client={client} />
+          <RecentCallsCard calls={calls} client={client} />
         </div>
       </div>
     </>
@@ -157,7 +160,7 @@ function NeedsYouCard({ pending, hotLeads, recent }: { pending: number; hotLeads
   );
 }
 
-function UpcomingAppointmentsCard({ upcoming }: { upcoming: any[] }) {
+function UpcomingAppointmentsCard({ upcoming, client }: { upcoming: any[]; client: Client }) {
   return (
     <section className="card">
       <div className="card-head">
@@ -179,7 +182,7 @@ function UpcomingAppointmentsCard({ upcoming }: { upcoming: any[] }) {
                 <b>{a.contact_name || "Lead"}</b>
                 <span className="tiny faint">{titleCase(a.type)}</span>
               </span>
-              <span className="small muted">{fmtDateTime(a.slot_at)}</span>
+              <span className="small muted">{fmtDateTime(a.slot_at, client)}</span>
             </div>
           ))
         )}
@@ -188,7 +191,7 @@ function UpcomingAppointmentsCard({ upcoming }: { upcoming: any[] }) {
   );
 }
 
-function RecentCallsCard({ calls }: { calls: any[] }) {
+function RecentCallsCard({ calls, client }: { calls: any[]; client: Client }) {
   return (
     <section className="card">
       <div className="card-head">
@@ -201,14 +204,14 @@ function RecentCallsCard({ calls }: { calls: any[] }) {
       <div className="card-pad list">
         {calls.length === 0 ? (
           <p className="muted small">
-            No calls yet. The caller runs 8am–8pm local time.
+            No calls yet.
           </p>
         ) : (
           calls.map((call) => (
             <div key={call.id} className="list-row">
               <span className="list-main">
                 <b>{call.contact_name || "Lead"}</b>
-                <span className="tiny faint">{call.duration_s}s · {relative(call.created_at)}</span>
+                <span className="tiny faint">{call.duration_s}s · {relative(call.created_at, client)}</span>
               </span>
               <span
                 className={`badge ${

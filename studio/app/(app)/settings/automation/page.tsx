@@ -30,8 +30,8 @@ export default async function AutomationPage({ searchParams }: { searchParams: P
                 <strong>{s.label}</strong> <span className="badge">{s.enabled ? "On" : "Off"}</span>
                 <p className="tiny">{s.what} {s.when}.{s.contacts ? " This contacts people outside your workspace." : ""}</p>
                 {s.unavailable ? <p className="tiny faint">{s.unavailable}</p> : null}
-                {s.enabled ? <p className="tiny faint">Next: {s.nextRunAt ? fmtDateTime(s.nextRunAt, client.timezone) : "within a minute"}</p> : null}
-                {s.lastRunAt ? <p className="tiny faint">Last: {fmtDateTime(s.lastRunAt, client.timezone)} · {STATUS[s.lastStatus] ?? ""}{s.lastNote ? ` · ${s.lastNote}` : ""}</p> : null}
+                {s.enabled ? <p className="tiny faint">Next: {s.nextRunAt ? fmtDateTime(s.nextRunAt, client) : "within a minute"}</p> : null}
+                {s.lastRunAt ? <p className="tiny faint">Last: {fmtDateTime(s.lastRunAt, client)} · {STATUS[s.lastStatus] ?? ""}{s.lastNote ? ` · ${s.lastNote}` : ""}</p> : null}
               </div>
               <form action={toggleScheduleAction}>
                 <input type="hidden" name="task" value={s.task} /><input type="hidden" name="enable" value={s.enabled ? "0" : "1"} />

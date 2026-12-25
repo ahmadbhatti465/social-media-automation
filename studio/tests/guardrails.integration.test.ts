@@ -19,7 +19,7 @@ async function setup() {
   };
   const tag = Date.now().toString(36);
   const mk = async (n: string) => {
-    const r: any = await L.auth.signUp({ name: `${n} Owner`, email: `${n}-${tag}@x.test`, password: "Passw0rdGGG", confirm: "Passw0rdGGG", company: `${n} Co` });
+    const r: any = await L.auth.signUp({ name: `${n} Owner`, email: `${n}-${tag}@x.test`, password: "Passw0rdGGG", confirm: "Passw0rdGGG", company: `${n} Co`, profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
     assert.ok(r.ok);
     return { C: r.user.client_id as string, U: r.user.id as string };
   };

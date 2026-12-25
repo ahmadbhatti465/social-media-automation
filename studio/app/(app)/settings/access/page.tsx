@@ -39,7 +39,7 @@ export default async function AccessPage() {
               <li key={k.id} className="row" style={{ justifyContent: "space-between" }}>
                 <span>
                   <strong>{k.name}</strong> <code>gk_{k.prefix}…</code>
-                  <small className="tiny faint"> {k.scopes.join(", ")} · {k.last_used_at ? `used ${fmtTime(k.last_used_at)}` : "never used"}</small>
+                  <small className="tiny faint"> {k.scopes.join(", ")} · {k.last_used_at ? `used ${fmtTime(k.last_used_at, client)}` : "never used"}</small>
                 </span>
                 {k.revoked_at ? <span className="badge">revoked</span> : (
                   <form action={revokeApiKeyAction}><input type="hidden" name="id" value={k.id} /><button className="btn btn-ghost" type="submit">Revoke</button></form>
@@ -55,7 +55,7 @@ export default async function AccessPage() {
             {events.map((e) => (
               <li key={e.id} className="tiny">
                 <code>{e.action}</code> {e.target ? <span>{e.target} </span> : null}
-                <span className="faint">· {e.actor_type} · {fmtTime(e.created_at)}</span>
+                <span className="faint">· {e.actor_type} · {fmtTime(e.created_at, client)}</span>
               </li>
             ))}
             {events.length === 0 ? <li className="tiny faint">No events yet.</li> : null}

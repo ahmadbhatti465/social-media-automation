@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { APP_NAME, TAGLINE } from "@/lib/brand";
+
 import { Icon } from "./(app)/components/icons";
 
 interface AuthShellProps {
@@ -19,7 +21,7 @@ const DEFAULT_HEADLINE = (
 
 const DEFAULT_BULLETS = [
   "A single queue for every draft, from reel to email.",
-  "Launch kits rendered from the facts you enter, not guesswork.",
+  "Posts written in your voice, in your customers' language.",
   "Compliance checked before anything can be approved.",
 ];
 
@@ -30,9 +32,9 @@ const DEFAULT_BULLETS = [
 export default function AuthShell({
   children,
   headline = DEFAULT_HEADLINE,
-  sub = "Content, listing launch kits, speed-to-lead and an AI caller, all in one calm workspace, with a human signing off on every post.",
+  sub = "Plan campaigns, write and publish posts, answer leads and see what it earned you, with a human signing off on every post.",
   bullets = DEFAULT_BULLETS,
-  note = "Fair Housing and TCPA gates are enforced on every asset.",
+  note = "Advertising rules are checked on every post, for your country and trade.",
   footer,
 }: AuthShellProps) {
   return (
@@ -43,8 +45,8 @@ export default function AuthShell({
             <Icon name="zap" size={22} strokeWidth={2} />
           </span>
           <div>
-            <b>Studio</b>
-            <span>Real Estate Automation</span>
+            <b>{APP_NAME}</b>
+            <span>{TAGLINE}</span>
           </div>
         </div>
 

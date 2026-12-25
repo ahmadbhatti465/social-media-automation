@@ -1,5 +1,8 @@
 import { z } from "zod";
+import { packFor } from "../industries";
+import type { Subject } from "../industries/types";
 import { completeJson } from "../llm";
+import { writeIn } from "../locale";
 
 export const BlueprintSchema = z.object({
   summary: z.string(),
@@ -15,9 +18,9 @@ export interface GoalBrief {
   objective: string; audience: string; platforms: string[]; days: number; voice: unknown; research: unknown; brandContext: string[];
 }
 
-export async function planCampaign(g: GoalBrief) {
+export async function planCampaign(g: GoalBrief, who: Subject & { content_language: string }) {
   return completeJson({
-    system: "You are a social media strategist. Break a goal into a multi-post campaign blueprint with varied hooks, formats and a sensible posting cadence. Adapt each post to its platform.",
+    system: `You are a social media strategist. Break a goal into a multi-post campaign blueprint with varied hooks, formats and a sensible posting cadence. Adapt each post to its platform. ${writeIn(who)} Only "hook" is read by customers; write summary, angle and rationale in English for our team. ${packFor(who.industry).context(who).join(" ")}`,
     instruction: `Plan at most 3 posts per platform spread across ${g.days} days. Return {"summary":string,"posts":[{"platform","hook","angle","format","dayOffset","hour","rationale"}]}. Use only these platforms: ${g.platforms.join(", ")}.`,
     data: g,
     schema: BlueprintSchema,

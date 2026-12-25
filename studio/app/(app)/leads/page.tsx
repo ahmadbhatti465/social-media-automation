@@ -100,7 +100,7 @@ export default async function LeadsPage({
                     </td>
                     <td className="small muted">{titleCase(lead.source)}</td>
                     <td className="small mono">{lead.phone || lead.email || "—"}</td>
-                    <td className="small muted">{relative(lead.updated_at)}</td>
+                    <td className="small muted">{relative(lead.updated_at, client)}</td>
                     <td className="right">
                       <Link className="btn btn-icon btn-sm btn-ghost" href={`/leads/${lead.id}`} aria-label="Open lead">
                         <ChevronRight size={12} />

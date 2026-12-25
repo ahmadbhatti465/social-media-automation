@@ -15,7 +15,7 @@ test("reviewCompliance fails closed when the LLM review errors", async () => {
   };
 
   try {
-    const result = await reviewCompliance("some marketing copy");
+    const result = await reviewCompliance("some marketing copy", { country: "US", industry: "real-estate" });
     assert.equal(result.passed, false);
     assert.ok(
       result.flags.some((f) => f.term === "compliance review unavailable"),

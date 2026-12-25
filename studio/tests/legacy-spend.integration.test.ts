@@ -16,7 +16,7 @@ test("legacy spend: metered, and stopped by kill switch and suspension", { skip:
   const { pool } = await import("../lib/db");
   const tag = Date.now().toString(36);
 
-  const a = await signUp({ name: "Spend Owner", email: `spend-${tag}@x.test`, password: "Passw0rdSSS", confirm: "Passw0rdSSS", company: "Spend Co" });
+  const a = await signUp({ name: "Spend Owner", email: `spend-${tag}@x.test`, password: "Passw0rdSSS", confirm: "Passw0rdSSS", company: "Spend Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
   assert.ok(a.ok);
   const user = (a as any).user;
   const clientId = user.client_id as string;
@@ -51,8 +51,8 @@ test("SMS STOP opts the number out across every workspace (audit H4)", { skip: p
   const tag = Date.now().toString(36);
   const phone = "+15125557788";
 
-  const a = await signUp({ name: "SA", email: `stop-a-${tag}@x.test`, password: "Passw0rdAAA", confirm: "Passw0rdAAA", company: "SA Co" });
-  const b = await signUp({ name: "SB", email: `stop-b-${tag}@x.test`, password: "Passw0rdBBB", confirm: "Passw0rdBBB", company: "SB Co" });
+  const a = await signUp({ name: "SA", email: `stop-a-${tag}@x.test`, password: "Passw0rdAAA", confirm: "Passw0rdAAA", company: "SA Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
+  const b = await signUp({ name: "SB", email: `stop-b-${tag}@x.test`, password: "Passw0rdBBB", confirm: "Passw0rdBBB", company: "SB Co", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
   assert.ok(a.ok && b.ok);
   const A = (a as any).user.client_id as string;
   const B = (b as any).user.client_id as string;

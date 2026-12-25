@@ -23,7 +23,7 @@ async function ctx(action: Action) {
 
 export async function nameWorkspaceAction(fd: FormData): Promise<void> {
   const c = await ctx("manage_agents");
-  try { await nameWorkspace(c.clientId, c.userId, { name: str(fd, "name"), company: str(fd, "company"), timezone: str(fd, "timezone") }); } catch (e) { back(e); }
+  try { await nameWorkspace(c.clientId, c.userId, { name: str(fd, "name"), company: str(fd, "company"), city: str(fd, "city"), timezone: str(fd, "timezone") }); } catch (e) { back(e); }
   revalidatePath("/", "layout");
   back();
 }

@@ -1,6 +1,7 @@
 import { weeklyReportAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
-import { money, num } from "@/lib/format";
+import { packFor } from "@/lib/industries";
+import { usd, num } from "@/lib/format";
 import { analytics, resolveClient, weeklyReport } from "@/lib/queries";
 
 import { Funnel } from "../components/funnel";
@@ -51,13 +52,13 @@ export default async function AnalyticsPage({
           icon={<Clock />}
         />
         <StatCard value={report.appointments_booked} label="Appointments · 7 days" sub={`${report.calls_booked} from calls`} icon={<Phone />} />
-        <StatCard value={money(report.cost_usd)} label="API spend · 7 days" sub={`${money(f?.cost_month ?? 0)} month to date`} icon={<DollarSign />} />
+        <StatCard value={usd(report.cost_usd, client)} label="API spend · 7 days" sub={`${usd(f?.cost_month ?? 0, client)} month to date`} icon={<DollarSign />} />
       </div>
 
       <div className="grid grid-2 stagger" style={{ alignItems: "start" }}>
         <FunnelCard f={f} />
         <SpendCard f={f} costs={stats.costs} client={client} />
-        <ContentCard f={f} report={report} />
+        <ContentCard f={f} report={report} client={client} />
         <SourcesCard report={report} />
       </div>
 
@@ -107,7 +108,7 @@ function SpendCard({ f, costs, client }: { f: any; costs: any[]; client: any }) 
           <DollarSign size={16} />
           <h2>Spend by pipeline</h2>
         </div>
-        <span className="badge">{money(f?.cost_month ?? 0)}</span>
+        <span className="badge">{usd(f?.cost_month ?? 0, client)}</span>
       </div>
       <div className="card-pad">
         {costs.length === 0 ? (
@@ -130,7 +131,7 @@ function SpendCard({ f, costs, client }: { f: any; costs: any[]; client: any }) 
                   <td>{c.pipeline}</td>
                   <td className="small muted">{c.provider}</td>
                   <td className="right mono small">{c.units}</td>
-                  <td className="right mono">{money(c.cost_usd)}</td>
+                  <td className="right mono">{usd(c.cost_usd, client)}</td>
                 </tr>
               ))}
             </tbody>
@@ -138,15 +139,15 @@ function SpendCard({ f, costs, client }: { f: any; costs: any[]; client: any }) 
         )}
         <hr className="hr" />
         <div className="small muted">
-          Cap {money(client.monthly_cost_cap_usd)} ·{" "}
-          {money(Math.max(0, client.monthly_cost_cap_usd - (f?.cost_month ?? 0)))} remaining
+          Cap {usd(client.monthly_cost_cap_usd, client)} ·{" "}
+          {usd(Math.max(0, client.monthly_cost_cap_usd - (f?.cost_month ?? 0)), client)} remaining
         </div>
       </div>
     </section>
   );
 }
 
-function ContentCard({ f, report }: { f: any; report: any }) {
+function ContentCard({ f, report, client }: { f: any; report: any; client: any }) {
   return (
     <section className="card">
       <div className="card-head">
@@ -159,7 +160,7 @@ function ContentCard({ f, report }: { f: any; report: any }) {
         <Row label="Total items" value={num(f?.content_total ?? 0)} />
         <Row label="Waiting approval" value={num(f?.content_pending ?? 0)} />
         <Row label="Published" value={num(f?.content_published ?? 0)} />
-        <Row label="Listings launched" value={num(report.listings_launched)} />
+        {packFor(client.industry).hasListings ? <Row label="Listings launched" value={num(report.listings_launched)} /> : null}
         <Row label="Assets published · 7 days" value={num(report.assets_published)} />
       </div>
     </section>

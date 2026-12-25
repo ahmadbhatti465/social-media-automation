@@ -70,7 +70,7 @@ export default async function EvalsPage({ params, searchParams }: { params: Prom
               <div className="card-head"><h3>History</h3></div>
               <div className="table-wrap">
                 <table className="table compact"><thead><tr><th>Version</th><th>Passed</th><th>When</th></tr></thead>
-                  <tbody>{runs.map((r) => <tr key={r.id}><td>v{r.agent_version}</td><td>{r.passed} of {r.total}{r.errored ? ` (${r.errored} not graded)` : ""}</td><td>{fmtDateTime(r.created_at)}</td></tr>)}</tbody></table>
+                  <tbody>{runs.map((r) => <tr key={r.id}><td>v{r.agent_version}</td><td>{r.passed} of {r.total}{r.errored ? ` (${r.errored} not graded)` : ""}</td><td>{fmtDateTime(r.created_at, client)}</td></tr>)}</tbody></table>
               </div>
             </>
           ) : null}

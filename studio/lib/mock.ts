@@ -1,3 +1,5 @@
+import { packFor } from "./industries";
+import { money, num } from "./format";
 import type { Client, Lead } from "./types";
 
 export interface Idea {
@@ -24,9 +26,30 @@ function platforms(c: Client): string[] {
 }
 
 export function ideas(c: Client, count: number): Idea[] {
+  const all = packFor(c.industry).hasListings ? propertyIdeas(c) : businessIdeas(c);
+  return all.slice(0, Math.max(1, Math.min(count, all.length))).map((i) => ({
+    ...i,
+    platforms: i.platforms.filter((p) => platforms(c).includes(p)),
+  }));
+}
+
+function businessIdeas(c: Client): Idea[] {
+  const cty = city(c), who = c.name || "our team", pillar = (n: number) => c.brand_json?.pillars?.[n] ?? packFor(c.industry).pillars[n]!;
+  const photo = `${packFor(c.industry).photoStyle}, ${cty}, vertical 9:16, no text`;
+  return [
+    { type: "reel", pillar: pillar(0), hook: "What happens after you get in touch", caption: `No mystery, no pressure. You tell us what you need, we ask three short questions, and you get a clear answer.\n\nSave this for when you need it.`, script: "Hook: Here is what happens when you message us.\nBeat 1: You tell us what you need.\nBeat 2: We ask three short questions.\nBeat 3: You get a clear answer.\nClose: Message us when you are ready.", media_prompt: photo, platforms: ["instagram", "facebook", "tiktok", "youtube"] },
+    { type: "post", pillar: pillar(1), hook: "The question we hear most", caption: `"How do I know which option is right for me?"\n\nStart with how you will use it, not with the price. Tell us that one thing and we can narrow it down together.\n\nWhat would you ask us?`, script: "", media_prompt: photo, platforms: ["instagram", "facebook", "linkedin"] },
+    { type: "video", pillar: pillar(2), hook: `A morning at ${who}`, caption: `Doors open, first jobs of the day, and the part nobody sees.\n\nThis is what a morning looks like for us in ${cty}. Come and say hello.`, script: "Hook: The part nobody sees.\nBeat 1: Opening up.\nBeat 2: The first job of the day.\nClose: Come and say hello.", media_prompt: photo, platforms: ["instagram", "tiktok", "youtube"] },
+    { type: "post", pillar: pillar(3), hook: "One small check that saves you time", caption: "Before you book anything, write down the one result you want. It makes every conversation shorter, including the one with us.\n\nSave this for later.", script: "", media_prompt: photo, platforms: ["instagram", "facebook", "linkedin"] },
+    { type: "reel", pillar: pillar(4), hook: "Why people come back to us", caption: `We asked ourselves what we want every customer to say afterwards. "They listened" came first.\n\nTell us how we did. We read every message.`, script: "Hook: What do we want customers to say?\nBeat: They listened.\nClose: Tell us how we did.", media_prompt: photo, platforms: ["instagram", "facebook", "tiktok"] },
+    { type: "post", pillar: pillar(5), hook: "Thinking about it? Ask us first", caption: "A quick question costs nothing and often saves a wrong choice. Send us a message and we will answer honestly, even if the answer is not us.", script: "", media_prompt: photo, platforms: ["instagram", "facebook", "linkedin"] },
+  ];
+}
+
+function propertyIdeas(c: Client): Idea[] {
   const cty = city(c);
   const nb = hood(c);
-  const all = [
+  return [
     {
       type: "reel",
       pillar: "buyer education",
@@ -48,8 +71,8 @@ export function ideas(c: Client, count: number): Idea[] {
     {
       type: "video",
       pillar: "market stats",
-      hook: `What $500k buys in ${cty} right now`,
-      caption: `What $500,000 buys in ${cty} right now. Three real examples, no spin.\n\nSame budget, three very different trade-offs: square footage, lot size, and commute. I show all three side by side so you can decide which one matters most to you.`,
+      hook: `What ${money(500000, c)} buys in ${cty} right now`,
+      caption: `What ${money(500000, c)} buys in ${cty} right now. Three real examples, no spin.\n\nSame budget, three very different trade-offs: square footage, lot size, and commute. I show all three side by side so you can decide which one matters most to you.`,
       script: `Hook: Same budget, three very different homes.\nExample 1: More square footage, longer commute.\nExample 2: Smaller home, walkable neighborhood.\nExample 3: Fixer with the best lot.\nClose: Which trade-off would you make?`,
       media_prompt: `Three-panel comparison of ${cty} homes at dusk, warm windows, cinematic, no text`,
       platforms: ["instagram", "tiktok", "youtube"],
@@ -82,40 +105,18 @@ export function ideas(c: Client, count: number): Idea[] {
       platforms: ["instagram", "facebook", "linkedin"],
     },
   ];
-  return all.slice(0, Math.max(1, Math.min(count, all.length))).map((i) => ({
-    ...i,
-    platforms: i.platforms.filter((p) => platforms(c).includes(p)),
-  }));
 }
 
 export function copy(c: Client, idea: { hook: string; caption: string; pillar: string }) {
-  const cty = city(c);
+  const tag = (t: string) => `#${t.replace(/[^\p{L}\p{N}]+/gu, "")}`;
+  const property = packFor(c.industry).hasListings;
+  const local = tag(`${city(c)}${property ? "RealEstate" : "Business"}`);
+  const niche = property ? ["#HouseHunting", "#RealEstateTips", "#HomeBuying", "#HomeSelling"] : ["#SmallBusiness", "#ShopLocal", "#BehindTheScenes", "#CustomerCare"];
+  const all = [local, ...niche, tag(idea.pillar)];
   return {
     caption: idea.caption,
     bio_line: idea.hook,
-    hashtags: {
-      default: [
-        `#${cty.replace(/\s+/g, "")}RealEstate`,
-        "#AustinHomes",
-        "#HouseHunting",
-        "#RealEstateTips",
-        "#HomeBuying",
-      ],
-      instagram: [
-        `#${cty.replace(/\s+/g, "")}RealEstate`,
-        "#AustinHomes",
-        "#HouseHunting",
-        "#RealEstateTips",
-        "#HomeBuying",
-        "#AustinLiving",
-        "#DreamHome",
-      ],
-      tiktok: ["#realestate", "#housetour", "#homebuying", "#austin"],
-      linkedin: ["#realestate", "#homebuying", "#austin"],
-      youtube: ["#shorts", "#realestate", "#austin"],
-      x: ["#realestate", "#austin"],
-      facebook: ["#realestate", "#austin"],
-    },
+    hashtags: { default: all.slice(0, 5), instagram: all, tiktok: all.slice(0, 4), linkedin: all.slice(0, 3), youtube: ["#shorts", ...all.slice(0, 2)], x: all.slice(0, 2), facebook: all.slice(0, 2) },
   };
 }
 
@@ -157,33 +158,32 @@ export function summarize(transcript: string) {
   const booked = /book|sunday|saturday|showing|appointment/i.test(transcript);
   return {
     summary: booked
-      ? "Qualified the caller, confirmed timeline, and booked a showing. Handed the relationship to the agent."
-      : "Reached the contact, gathered context, and left the next step with the agent.",
+      ? "Qualified the caller, confirmed timeline, and booked an appointment. Handed the conversation to the team."
+      : "Reached the contact, gathered context, and left the next step with the team.",
     outcome: booked ? "booked" : "callback",
   };
 }
 
-export function outreach(lead: Lead, channel: string) {
+export function outreach(lead: Lead, channel: string, c: Client) {
   const first = (lead.contact_name || "there").split(" ")[0];
   if (channel === "sms") {
-    return {
-      subject: "",
-      body: `Hi ${first}, it's Jordan's assistant. You asked about homes in Austin. I have two showing slots this week. Want Saturday 10am or Sunday 2pm? Reply STOP to opt out.`,
-    };
+    return { subject: "", body: `Hi ${first}, it's ${c.name}'s assistant. Thanks for getting in touch. Would a short chat this week suit you? Reply STOP to opt out.` };
   }
   return {
-    subject: "Quick question about your Austin move",
-    body: `Hi ${first},\n\nI saw you were looking in Austin and wanted to reach out directly. I have two private showing slots this week and can send the details for anything you are considering.\n\nWould Saturday morning or Sunday afternoon work better?\n\n— Jordan's assistant`,
+    subject: "Your question to us",
+    body: `Hi ${first},\n\nThanks for getting in touch with ${c.name}. I would like to answer your question properly.\n\nWould a short call later this week suit you?\n\n${c.name}'s assistant`,
   };
 }
 
-export function listingCopy(address: string, price: number, beds: number, baths: number, sqft: number) {
+export function listingCopy(c: Client, p: { address: string; price: number; currency: string; beds: number; baths: number; size: number; size_unit: "sqft" | "sqm" }) {
+  const price = money(p.price, { country: c.country, currency: p.currency });
+  const size = `${num(p.size, c)} ${p.size_unit === "sqm" ? "m²" : "sq ft"}`;
   return {
-    caption: `Just listed: ${address}\n\n${beds} bedrooms, ${baths} baths, and ${sqft.toLocaleString()} square feet. Listed at ${price.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 })}.\n\nPrivate showings this weekend. Comment TOUR or tap the link in bio.\n\nEqual Housing Opportunity.`,
-    hashtags: ["#JustListed", "#AustinRealEstate", "#HouseHunting", "#NewListing", "#AustinHomes"],
-    email_subject: `Just listed: ${address}`,
-    gbp_post: `New listing at ${address}. ${beds} bed, ${baths} bath, ${sqft.toLocaleString()} sqft. Book a private showing this week.`,
-    marketplace: `${beds} bed / ${baths} bath home at ${address}. ${sqft.toLocaleString()} sqft. Message for showing times.`,
+    caption: `Just listed: ${p.address}\n\n${p.beds} bedrooms, ${p.baths} baths, and ${size}. Listed at ${price}.\n\nPrivate viewings this weekend. Comment TOUR or tap the link in bio.`,
+    hashtags: ["#JustListed", `#${city(c).replace(/[^\p{L}\p{N}]+/gu, "")}RealEstate`, "#HouseHunting", "#NewListing"],
+    email_subject: `Just listed: ${p.address}`,
+    gbp_post: `New listing at ${p.address}. ${p.beds} bed, ${p.baths} bath, ${size}. Book a private viewing this week.`,
+    marketplace: `${p.beds} bed / ${p.baths} bath home at ${p.address}. ${size}. ${price}. Message for viewing times.`,
   };
 }
 

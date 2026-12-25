@@ -71,7 +71,7 @@ test("worker: runs finish, failures are recorded and exported, queues can be ope
     setTimeout(() => process.exit(process.exitCode ?? 0), 500).unref(); // the app's queue handles stay open by design
   });
 
-  const r: any = await signUp({ name: "Worker Owner", email: `wrk-${Date.now().toString(36)}@x.test`, password: "Passw0rdWRK", confirm: "Passw0rdWRK", company: "W" });
+  const r: any = await signUp({ name: "Worker Owner", email: `wrk-${Date.now().toString(36)}@x.test`, password: "Passw0rdWRK", confirm: "Passw0rdWRK", company: "W", profile: { country: "US", industry: "real-estate", timezone: "America/Chicago" } });
   const C = r.user.client_id as string, U = r.user.id as string;
   const agentId = await createAgent(C, U, { name: "Mailer", tool_allowlist: ["current_time", "send_email"] });
   const status = (id: string) => withTenant(C, async (db) => (await db.query<{ status: string }>(`SELECT status FROM runs WHERE id=$1`, [id])).rows[0].status);

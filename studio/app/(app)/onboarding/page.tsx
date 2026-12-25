@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getOnboarding, type StepId } from "@/lib/onboarding";
 import { dismissOnboardingAction, firstAgentAction, firstPolicyAction, firstRunAction, nameWorkspaceAction } from "@/lib/onboarding-actions";
+import { packFor } from "@/lib/industries";
 import { resolveClient } from "@/lib/queries";
 import { can } from "@/lib/rbac";
 import { TEMPLATES } from "@/lib/runtime/templates";
@@ -18,11 +19,14 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const next = o.steps.find((s) => !s.done && !s.optional)?.id ?? o.steps.find((s) => !s.done)?.id;
 
+  const { labels } = packFor(client.industry);
+
   const body: Record<StepId, React.ReactNode> = {
     workspace: (
       <form action={nameWorkspaceAction} className="stack">
-        <label className="tiny">Workspace name<input className="input" name="name" defaultValue={client.name} required minLength={2} maxLength={80} /></label>
-        <label className="tiny">Company (optional)<input className="input" name="company" defaultValue={client.brokerage} maxLength={120} /></label>
+        <label className="tiny">{labels.name}<input className="input" name="name" defaultValue={client.name} required minLength={2} maxLength={80} /></label>
+        <label className="tiny">{labels.company} (optional)<input className="input" name="company" defaultValue={client.brokerage} maxLength={120} /></label>
+        <label className="tiny">{labels.city}<input className="input" name="city" defaultValue={client.brand_json?.city ?? ""} maxLength={80} autoComplete="address-level2" /></label>
         <label className="tiny">Time zone<select className="input" name="timezone" defaultValue={client.timezone}>{[...new Set([client.timezone, "UTC", ...Intl.supportedValuesOf("timeZone")])].map((z) => <option key={z}>{z}</option>)}</select></label>
         <button className="btn btn-primary" type="submit">Save</button>
       </form>

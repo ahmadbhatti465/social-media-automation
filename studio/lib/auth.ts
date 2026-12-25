@@ -5,6 +5,9 @@ import { redirect } from "next/navigation";
 import { audit } from "./audit";
 import { one, sql, tx } from "./db";
 import { sendEmail } from "./email";
+import { APP_NAME } from "./brand";
+import { packFor } from "./industries";
+import { readProfile, type Profile } from "./profile";
 import { hasRole, type RoleName } from "./rbac";
 import {
   hashPassword,
@@ -200,6 +203,7 @@ export type SignupError =
   | "password"
   | "password-match"
   | "company"
+  | "profile"
   | "exists"
   | "server";
 
@@ -215,7 +219,7 @@ export interface SignupInput {
   password: string;
   confirm: string;
   company?: string;
-  city?: string;
+  profile: Partial<Profile>;
 }
 
 export function normalizeEmail(email: string): string {
@@ -245,7 +249,6 @@ export async function signUp(input: SignupInput): Promise<AuthResult<SignupError
   const name = input.name.trim().replace(/\s+/g, " ");
   const email = normalizeEmail(input.email);
   const companyRaw = (input.company || "").trim();
-  const city = (input.city || "").trim().slice(0, 80);
 
   if (name.length < 2 || name.length > 80) {
     return { ok: false, code: "name" };
@@ -264,6 +267,9 @@ export async function signUp(input: SignupInput): Promise<AuthResult<SignupError
     return { ok: false, code: "company" };
   }
   const company = companyRaw;
+  let profile: Profile;
+  try { profile = readProfile(input.profile); } catch { return { ok: false, code: "profile" }; }
+  const pack = packFor(profile.industry);
 
   const existing = await one<{ id: string }>(
     `SELECT id FROM users WHERE lower(email) = lower($1)`,
@@ -281,25 +287,18 @@ export async function signUp(input: SignupInput): Promise<AuthResult<SignupError
       const slug = `${base}-${crypto.randomBytes(4).toString("hex")}`;
       const brand = {
         voice: "warm, direct, never salesy",
-        city,
+        city: "",
         neighborhoods: [] as string[],
-        pillars: [
-          "market stats",
-          "neighborhood spotlight",
-          "buyer education",
-          "seller education",
-          "just sold",
-          "personal brand",
-          "faq",
-        ],
-        equal_housing: true,
+        pillars: pack.pillars,
       };
 
       const clientRow = await db.query<{ id: string }>(
-        `INSERT INTO clients (slug, name, brokerage, brand_json, icp_json)
-         VALUES ($1, $2, $3, $4::jsonb, '{}'::jsonb)
+        `INSERT INTO clients (slug, name, brokerage, brand_json, icp_json, country, currency, content_language, industry, timezone)
+         VALUES ($1, $2, $3, $4::jsonb, '{}'::jsonb, $5, $6, $7, $8, $9)
          RETURNING id`,
-        [slug, name, company, JSON.stringify(brand)],
+        // An agent sells under their own name; any other workspace is the business itself.
+        [slug, pack.hasListings ? name : company || name, company, JSON.stringify(brand),
+          profile.country, profile.currency, profile.content_language, profile.industry, profile.timezone],
       );
       const clientId = clientRow.rows[0]?.id;
       if (!clientId) throw new Error("client insert returned no row");
@@ -338,7 +337,7 @@ export async function signUp(input: SignupInput): Promise<AuthResult<SignupError
         await sendEmail({
           to: user.email,
           subject: "Confirm your email to get started",
-          html: `<p>Welcome to ${name}'s workspace.</p><p>Confirm your email to activate your account:</p><p><a href="${link}">Verify my email</a></p><p>This link expires in 48 hours.</p>`,
+          html: `<p>Welcome to ${APP_NAME}.</p><p>Confirm your email to activate your account:</p><p><a href="${link}">Verify my email</a></p><p>This link expires in 48 hours.</p>`,
           text: `Confirm your email to activate your account: ${link} (expires in 48 hours)`,
         });
       } catch (e) {

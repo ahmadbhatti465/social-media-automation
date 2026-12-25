@@ -25,6 +25,7 @@ import { resetScheduleTimes } from "./automation/service";
 import { fromLocalInput, isTimeZone } from "./time";
 import { sendEmail } from "./email";
 import { shouldOnboard } from "./onboarding";
+import { pillarsFor, readProfile, type Profile } from "./profile";
 import * as leads from "./leads";
 import * as listings from "./listings";
 import { getLead, resolveClient } from "./queries";
@@ -266,7 +267,17 @@ export async function saveSettingsAction(fd: FormData): Promise<void> {
   const { userId, client } = await ctx(fd, "admin");
   const timezone = str(fd, "timezone") || client.timezone;
   if (!isTimeZone(timezone)) errRedirect("/settings", new Error("Choose a time zone from the list."));
-  await audit({ clientId: client.id, actor: { type: "user", id: userId }, action: "settings.update" });
+  let profile: Profile;
+  try {
+    profile = readProfile({
+      country: str(fd, "country") || client.country, currency: str(fd, "currency") || client.currency,
+      content_language: str(fd, "content_language") || client.content_language, industry: str(fd, "industry") || client.industry, timezone,
+    });
+  } catch (err) { errRedirect("/settings", err); }
+  // Country and industry decide which advertising rules are enforced, so the log says who changed them and from what.
+  const changed = Object.fromEntries((["country", "currency", "content_language", "industry"] as const)
+    .filter((k) => profile[k] !== client[k]).map((k) => [k, `${client[k]} -> ${profile[k]}`]));
+  await audit({ clientId: client.id, actor: { type: "user", id: userId }, action: "settings.update", meta: changed });
   const brand = {
     ...client.brand_json, // keep what this form does not show, such as the workspace's call assistant
     voice: str(fd, "voice"),
@@ -275,17 +286,14 @@ export async function saveSettingsAction(fd: FormData): Promise<void> {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean),
-    pillars: str(fd, "pillars")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean),
-    equal_housing: true,
+    pillars: pillarsFor(profile.industry, str(fd, "pillars").split(",").map((s) => s.trim()).filter(Boolean), client.industry),
   };
 
   await sql(
     `UPDATE clients
         SET name = $2, offer = $3, price_range = $4, brokerage = $5,
-            license_no = $6, timezone = $7, brand_json = $8, monthly_cost_cap_usd = $9
+            license_no = $6, timezone = $7, brand_json = $8, monthly_cost_cap_usd = $9,
+            country = $10, currency = $11, content_language = $12, industry = $13
       WHERE id = $1`,
     [
       client.id,
@@ -297,6 +305,7 @@ export async function saveSettingsAction(fd: FormData): Promise<void> {
       timezone,
       JSON.stringify(brand),
       num(fd, "monthly_cost_cap_usd") || client.monthly_cost_cap_usd,
+      profile.country, profile.currency, profile.content_language, profile.industry,
     ],
   );
 
@@ -392,7 +401,8 @@ export async function signupAction(fd: FormData): Promise<void> {
   const name = str(fd, "name");
   const email = normalizeEmail(str(fd, "email"));
   const company = str(fd, "company");
-  const city = str(fd, "city");
+  const profile = { country: str(fd, "country"), content_language: str(fd, "content_language"), industry: str(fd, "industry"), timezone: str(fd, "timezone") };
+  const back = { name, email, company, country: profile.country, language: profile.content_language, industry: profile.industry };
   const password = String(fd.get("password") ?? "");
   const confirm = String(fd.get("confirm") ?? "");
 
@@ -404,10 +414,7 @@ export async function signupAction(fd: FormData): Promise<void> {
   if (!perIp.ok || !perEmail.ok) {
     authRedirect("/signup", {
       error: "rate",
-      name,
-      email,
-      company,
-      city,
+      ...back,
     });
   }
 
@@ -417,16 +424,13 @@ export async function signupAction(fd: FormData): Promise<void> {
     password,
     confirm,
     company,
-    city,
+    profile,
   });
 
   if (!result.ok) {
     authRedirect("/signup", {
       error: result.code,
-      name,
-      email,
-      company,
-      city,
+      ...back,
     });
   }
 

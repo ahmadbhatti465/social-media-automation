@@ -45,7 +45,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           {items.map((a) => (
             <li key={a.id} className="stack">
               <div><strong>{a.agent_name}</strong> wants to run <code>{a.tool}</code> <span className={`badge ${a.risk_tier === "HIGH" ? "badge-danger" : "badge-warn"}`}>{a.risk_tier}</span>
-                <span className="tiny faint"> · {fmtTime(a.requested_at)}{a.expires_at ? ` · expires ${fmtTime(a.expires_at)}` : ""} · <Link href={`/runs/${a.run_id}`}>view run</Link></span></div>
+                <span className="tiny faint"> · {fmtTime(a.requested_at, client)}{a.expires_at ? ` · expires ${fmtTime(a.expires_at, client)}` : ""} · <Link href={`/runs/${a.run_id}`}>view run</Link></span></div>
               {a.reasons?.length ? <p className="tiny">Why: {a.reasons.join("; ")}. {a.escalated_at ? <span className="badge badge-danger">escalated</span> : null} Needs: <strong>{a.required_role}</strong>.</p> : null}
               <pre className="tiny prewrap">{JSON.stringify(a.payload?.input ?? {}, null, 2)}</pre>
               {canDecide && !canApprove(a) ? <p className="tiny faint">You can reject this, but approving needs a {a.required_role} (or a different person than the requester).</p> : null}

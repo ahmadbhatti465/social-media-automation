@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { requireUser } from "@/lib/auth";
 import { fmtTime, titleCase } from "@/lib/format";
+import { localeFor } from "@/lib/locale";
 import {
   listAppointments,
   listContent,
@@ -49,7 +50,7 @@ export default async function CalendarPage({
     push(d.day, {
       label: item.hook || titleCase(item.type),
       kind: "post",
-      time: fmtTime(item.scheduled_at, client.timezone),
+      time: fmtTime(item.scheduled_at, client),
     });
   }
   for (const a of appointments) {
@@ -58,7 +59,7 @@ export default async function CalendarPage({
     push(d.day, {
       label: `${a.contact_name || "Lead"} · ${titleCase(a.type)}`,
       kind: "appt",
-      time: fmtTime(a.slot_at, client.timezone),
+      time: fmtTime(a.slot_at, client),
     });
   }
 
@@ -78,7 +79,7 @@ export default async function CalendarPage({
         <div>
           <h1>Calendar</h1>
           <p>
-            Content and appointments in {first.toLocaleString("en-US", { month: "long", year: "numeric" })}.
+            Content and appointments in {first.toLocaleString(localeFor(client.country), { month: "long", year: "numeric" })}.
           </p>
         </div>
         <div className="actions">

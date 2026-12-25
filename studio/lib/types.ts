@@ -22,6 +22,11 @@ export interface Client {
   price_range: string;
   brokerage: string;
   license_no: string;
+  /** ISO 3166 country, ISO 4217 currency, BCP 47 language of the posts, and a key of lib/industries. */
+  country: string;
+  currency: string;
+  content_language: string;
+  industry: string;
   monthly_cost_cap_usd: number;
   created_at: string;
 }
@@ -177,7 +182,10 @@ export interface Property {
   price: number;
   beds: number;
   baths: number;
+  /** The size, in area_unit. */
   sqft: number;
+  area_unit: "sqft" | "sqm";
+  currency: string;
   lot: string;
   year_built: number | null;
   photos: { key: string; alt?: string }[];
@@ -200,6 +208,8 @@ export interface Listing {
   beds?: number;
   baths?: number;
   sqft?: number;
+  area_unit?: "sqft" | "sqm";
+  currency?: string;
   photos?: { key: string; alt?: string }[];
   kit_status?: string | null;
   kit_id?: string | null;

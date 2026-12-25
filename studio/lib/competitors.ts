@@ -226,7 +226,7 @@ function mockAnalysis(client: Client, top: RankedEntry[], count: number): ai.Com
   const hooks = top.slice(0, count).map((t) => t.caption.split(/[.\n]/)[0] || "Top post");
   return {
     patterns: ["Specific, numbered hooks outperform generic advice", "Short videos beat static posts"],
-    gaps: [`Few competitors tie their advice to real ${city} neighborhoods`],
+    gaps: [`Few competitors tie their advice to real places in ${city}`],
     suggestions: top.slice(0, 3).map((t) => ({
       title: `Answer "${t.caption.split(/[.\n]/)[0]}" with local specifics`,
       why: `Scored ${t.outlier}x that account's normal engagement.`,
@@ -234,7 +234,7 @@ function mockAnalysis(client: Client, top: RankedEntry[], count: number): ai.Com
     })),
     ideas: hooks.map((h, i): Idea => ({
       type: i % 2 ? "reel" : "post",
-      pillar: ((client.brand_json?.pillars as string[]) || ["buyer education"])[0] || "buyer education",
+      pillar: (client.brand_json?.pillars as string[] | undefined)?.[0] || "education",
       hook: `${h} — the ${city} version`.slice(0, 90),
       caption: `Everyone gives the generic answer. Here is what actually applies in ${city}, with one concrete example and what to do next.`,
       script: i % 2 ? `Hook: ${h}.\nBeat: the ${city}-specific detail.\nClose: one clear next step.` : "",

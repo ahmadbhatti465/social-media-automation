@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { loginAction, requestLoginLinkAction } from "@/lib/actions";
 import { getSessionUser } from "@/lib/auth";
+import { APP_NAME } from "@/lib/brand";
 
 import AuthShell from "../auth-shell";
 import { PasswordInput } from "../auth-password";
@@ -83,7 +84,7 @@ export default async function LoginPage({
                 name="email"
                 type="email"
                 className="input"
-                placeholder="agent@example.com"
+                placeholder="you@example.com"
                 defaultValue={emailDefault}
                 autoComplete="email"
                 autoFocus
@@ -111,7 +112,7 @@ export default async function LoginPage({
                 name="email"
                 type="email"
                 className="input"
-                placeholder="agent@example.com"
+                placeholder="you@example.com"
                 defaultValue={emailDefault}
                 autoComplete="email"
                 autoFocus
@@ -149,7 +150,7 @@ export default async function LoginPage({
         )}
 
         <div className="login-divider" aria-hidden="true">
-          <span>New to Studio?</span>
+          <span>New to {APP_NAME}?</span>
         </div>
 
         <Link className="btn btn-outline btn-block" href="/signup">

@@ -5,7 +5,9 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { logoutAction } from "@/lib/actions";
+import { APP_NAME, TAGLINE } from "@/lib/brand";
 import { initials } from "@/lib/format";
+import { workspaceLabel } from "@/lib/industries";
 
 import type { NavItem } from "../nav";
 import { isActive, Nav } from "../nav";
@@ -15,7 +17,7 @@ import { ThemeToggle } from "./theme-toggle";
 
 interface AppFrameProps {
   user: { name?: string | null; email?: string | null; role?: string };
-  client: { name?: string | null; brokerage?: string | null };
+  client: { name?: string | null; brokerage?: string | null; industry?: string };
   pending: number;
   items: NavItem[];
   children: React.ReactNode;
@@ -72,8 +74,8 @@ export function AppFrame({ user, client, pending, items, children }: AppFramePro
               <Icon name="zap" size={19} strokeWidth={2} />
             </span>
             <span className="brand-text">
-              <b>Studio</b>
-              <span>{client.name ? `${client.name} · ${client.brokerage || "Independent"}` : "Real Estate Automation"}</span>
+              <b>{APP_NAME}</b>
+              <span>{workspaceLabel(client) || TAGLINE}</span>
             </span>
           </Link>
           <button ref={closeButton} type="button" className="btn btn-ghost btn-icon sidebar-close" onClick={close} aria-label="Close menu">
@@ -118,9 +120,9 @@ export function AppFrame({ user, client, pending, items, children }: AppFramePro
             <Icon name="menu" size={19} />
           </button>
           <div className="crumb">
-            <span>{client.brokerage || client.name || "Studio"}</span>
+            <span>{client.brokerage || client.name || APP_NAME}</span>
             <Icon name="chevron-right" size={14} />
-            <b>{current?.label ?? (pathname.startsWith("/runs/") ? "Run" : pathname === "/onboarding" ? "Get started" : "Studio")}</b>
+            <b>{current?.label ?? (pathname.startsWith("/runs/") ? "Run" : pathname === "/onboarding" ? "Get started" : APP_NAME)}</b>
           </div>
           <div className="topbar-actions">
             <SearchTrigger />
