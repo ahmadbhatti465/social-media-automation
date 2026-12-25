@@ -23,7 +23,19 @@ function docker {
   # Callers must check $LASTEXITCODE.
   $ErrorActionPreference = "SilentlyContinue"
   try {
-    & $script:DockerExe @args
+    if ($MyInvocation.ExpectingInput) {
+      # Forward piped input (e.g. a .sql file). PowerShell 5.1 sends it as ASCII
+      # unless the global encoding says otherwise.
+      $previousEncoding = $global:OutputEncoding
+      $global:OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+      try {
+        $input | & $script:DockerExe @args
+      } finally {
+        $global:OutputEncoding = $previousEncoding
+      }
+    } else {
+      & $script:DockerExe @args
+    }
   } finally {
     $ErrorActionPreference = $previous
   }
@@ -95,6 +107,39 @@ function New-HexSecret {
     $rng.Dispose()
   }
   return (($buffer | ForEach-Object { $_.ToString("x2") }) -join "")
+}
+
+# Creates .env with generated secrets if it is missing. Returns $true when created.
+function Initialize-DotEnv {
+  param(
+    [string]$Root = $script:RepoRoot
+  )
+
+  $path = Join-Path $Root ".env"
+  $created = $false
+  if (-not (Test-Path -LiteralPath $path)) {
+    Copy-Item -LiteralPath (Join-Path $Root ".env.example") -Destination $path
+    $created = $true
+
+    # Only generate on a brand-new env file. Existing databases keep their
+    # passwords, so rotating values here would break the running stack.
+    $dbPassword = New-HexSecret 24
+    $appPassword = New-HexSecret 24
+    Set-DotEnvValue -Path $path -Key "POSTGRES_PASSWORD" -Value $dbPassword
+    Set-DotEnvValue -Path $path -Key "APP_DB_PASSWORD" -Value $appPassword
+    Set-DotEnvValue -Path $path -Key "DATABASE_URL" -Value "postgres://app:$appPassword@localhost:5432/n8n?schema=app"
+    Set-DotEnvValue -Path $path -Key "MIGRATION_DATABASE_URL" -Value "postgres://n8n:$dbPassword@localhost:5432/n8n"
+    foreach ($key in "AUTH_SECRET", "N8N_ENCRYPTION_KEY", "STUDIO_API_KEY", "N8N_RUNNERS_AUTH_TOKEN") {
+      Set-DotEnvValue -Path $path -Key $key -Value (New-HexSecret 32)
+    }
+  }
+
+  # docker compose refuses to start without it.
+  if (-not (Read-DotEnv -Path $path)["TOKEN_ENC_KEY"]) {
+    Set-DotEnvValue -Path $path -Key "TOKEN_ENC_KEY" -Value (New-HexSecret 32)
+  }
+
+  return $created
 }
 
 function Sync-StudioEnv {
@@ -183,7 +228,7 @@ function Wait-Postgres {
 
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
   while ((Get-Date) -lt $deadline) {
-    docker compose exec -T postgres pg_isready -U $user -d $db 2>$null | Out-Null
+    docker compose exec -T postgres pg_isready -h 127.0.0.1 -U $user -d $db 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0) { return $true }
     Start-Sleep -Seconds 1
   }

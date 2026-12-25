@@ -69,12 +69,12 @@ echo "      Volume removed (Postgres 16 data discarded; restore from dump below)
 echo "[4/6] Starting Postgres 17..."
 docker compose up -d postgres
 for i in $(seq 1 90); do
-  if docker compose exec -T postgres pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+  if docker compose exec -T postgres pg_isready -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
     break
   fi
   sleep 1
 done
-if ! docker compose exec -T postgres pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+if ! docker compose exec -T postgres pg_isready -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
   echo "Postgres 17 did not become ready" >&2
   docker compose logs postgres
   exit 1

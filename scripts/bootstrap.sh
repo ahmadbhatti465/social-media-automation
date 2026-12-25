@@ -119,12 +119,12 @@ if [[ $SKIP_START -eq 0 ]]; then
 
   echo "      waiting for postgres..."
   for i in $(seq 1 90); do
-    if docker compose exec -T postgres pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+    if docker compose exec -T postgres pg_isready -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
       break
     fi
     sleep 1
   done
-  if ! docker compose exec -T postgres pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+  if ! docker compose exec -T postgres pg_isready -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
     echo "postgres did not become ready - run: docker compose logs postgres" >&2
     exit 1
   fi

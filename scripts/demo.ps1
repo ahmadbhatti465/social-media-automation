@@ -36,7 +36,7 @@ function PsqlScalar {
 }
 
 $schema = PsqlScalar "SELECT to_regclass('app.clients') IS NOT NULL"
-if ($Reset -or $schema -ne "t") {
+if ($Reset -or $schema -eq "f") {
   if ($Reset) {
     Write-Host "Rebuilding schema and loading demo data (-Reset)..." -ForegroundColor Yellow
   } else {
@@ -55,16 +55,25 @@ if ($Reset -or $schema -ne "t") {
 
   if ($contentCount -eq 0 -and $leadCount -eq 0) {
     Write-Host "Database is empty - applying base seed + demo rows..." -ForegroundColor Cyan
-    Get-Content -LiteralPath (Join-Path $root "studio/db/seed.sql") -Raw |
+    Get-Content -LiteralPath (Join-Path $root "studio/db/seed.sql") -Raw -Encoding UTF8 |
       docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $dbUser -d $dbName
     if ($LASTEXITCODE -ne 0) { throw "seed.sql failed" }
-    Get-Content -LiteralPath (Join-Path $root "studio/db/demo.sql") -Raw |
+    Get-Content -LiteralPath (Join-Path $root "studio/db/demo.sql") -Raw -Encoding UTF8 |
       docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $dbUser -d $dbName
     if ($LASTEXITCODE -ne 0) { throw "demo.sql failed" }
   } else {
     Write-Host "Existing data found - leaving it alone." -ForegroundColor Yellow
     Write-Host "Use ./scripts/demo.ps1 -Reset to rebuild the demo database." -ForegroundColor Yellow
   }
+}
+
+# db:reset only loads the baseline schema; billing, RLS etc. live in db/migrations.
+Push-Location (Join-Path $root "studio")
+try {
+  npm run db:migrate
+  if ($LASTEXITCODE -ne 0) { throw "db:migrate failed" }
+} finally {
+  Pop-Location
 }
 
 $counts = PsqlScalar @"

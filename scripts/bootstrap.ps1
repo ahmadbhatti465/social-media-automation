@@ -17,38 +17,10 @@ Write-Host "`n=== Real Estate Automation - bootstrap ===`n" -ForegroundColor Cya
 
 # 1. Environment -------------------------------------------------------------
 $envPath = Join-Path $root ".env"
-$createdEnv = $false
-if (-not (Test-Path -LiteralPath $envPath)) {
-  Copy-Item -LiteralPath (Join-Path $root ".env.example") -Destination $envPath
-  $createdEnv = $true
-  Write-Host "[1/6] Created .env from .env.example" -ForegroundColor Green
+if (Initialize-DotEnv -Root $root) {
+  Write-Host "[1/6] Created .env from .env.example with generated secrets" -ForegroundColor Green
 } else {
   Write-Host "[1/6] Using existing .env" -ForegroundColor Yellow
-}
-
-if ($createdEnv) {
-  # Only generate on a brand-new env file. Existing databases keep their
-  # passwords, so rotating values here would break the running stack.
-  $dbPassword = New-HexSecret 24
-  $appPassword = New-HexSecret 24
-  $dbUser = "n8n"
-  $dbName = "n8n"
-
-  Set-DotEnvValue -Path $envPath -Key "POSTGRES_PASSWORD" -Value $dbPassword
-  Set-DotEnvValue -Path $envPath -Key "APP_DB_PASSWORD" -Value $appPassword
-  Set-DotEnvValue -Path $envPath -Key "DATABASE_URL" -Value "postgres://app:$appPassword@localhost:5432/$dbName?schema=app"
-  Set-DotEnvValue -Path $envPath -Key "MIGRATION_DATABASE_URL" -Value "postgres://$dbUser`:$dbPassword@localhost:5432/$dbName"
-  Set-DotEnvValue -Path $envPath -Key "AUTH_SECRET" -Value (New-HexSecret 32)
-  Set-DotEnvValue -Path $envPath -Key "N8N_ENCRYPTION_KEY" -Value (New-HexSecret 32)
-  Set-DotEnvValue -Path $envPath -Key "STUDIO_API_KEY" -Value (New-HexSecret 32)
-  Set-DotEnvValue -Path $envPath -Key "N8N_RUNNERS_AUTH_TOKEN" -Value (New-HexSecret 32)
-  Write-Host "      Generated database and application secrets" -ForegroundColor Green
-}
-
-# docker compose refuses to start without it.
-if (-not (Read-DotEnv -Path $envPath)["TOKEN_ENC_KEY"]) {
-  Set-DotEnvValue -Path $envPath -Key "TOKEN_ENC_KEY" -Value (New-HexSecret 32)
-  Write-Host "      Generated TOKEN_ENC_KEY" -ForegroundColor Green
 }
 
 $values = Read-DotEnv -Path $envPath

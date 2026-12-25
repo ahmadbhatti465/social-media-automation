@@ -38,19 +38,17 @@ APP_URL="${APP_URL%/}"
 
 docker compose up -d postgres redis
 for i in $(seq 1 60); do
-  if docker compose exec -T postgres pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+  if docker compose exec -T postgres pg_isready -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
     break
   fi
   sleep 1
 done
 
-schema_ready=0
-if docker compose exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -t -A \
-  -c "SELECT to_regclass('app.clients') IS NOT NULL" >/dev/null 2>&1; then
-  schema_ready=1
-fi
+# A failed query stops the script here: db:reset drops the schema, so never guess.
+schema_ready=$(docker compose exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -t -A \
+  -c "SELECT to_regclass('app.clients') IS NOT NULL" | tr -d '[:space:]')
 
-if [[ $RESET -eq 1 || $schema_ready -eq 0 ]]; then
+if [[ $RESET -eq 1 || "$schema_ready" == "f" ]]; then
   echo "Rebuilding schema and loading demo data..."
   (cd studio && npm run db:reset)
 else
@@ -68,6 +66,9 @@ else
     echo "Use ./scripts/demo.sh --reset to rebuild the demo database."
   fi
 fi
+
+# db:reset only loads the baseline schema; billing, RLS etc. live in db/migrations.
+(cd studio && npm run db:migrate)
 
 counts=$(docker compose exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -t -A \
   -c "SELECT

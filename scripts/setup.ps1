@@ -12,9 +12,8 @@ Set-Location $root
 Write-Host "`n=== Real Estate Automation - setup ===`n" -ForegroundColor Cyan
 
 # 1. env
-if (-not (Test-Path ".env")) {
-  Copy-Item ".env.example" ".env"
-  Write-Host "[1/5] Created .env from .env.example" -ForegroundColor Green
+if (Initialize-DotEnv -Root $root) {
+  Write-Host "[1/5] Created .env from .env.example with generated secrets" -ForegroundColor Green
 } else {
   Write-Host "[1/5] .env already exists" -ForegroundColor Yellow
 }
@@ -51,6 +50,9 @@ if (-not $SkipSeed) {
   Push-Location studio
   npm run db:reset
   if ($LASTEXITCODE -ne 0) { Pop-Location; throw "db:reset failed" }
+  # db:reset only loads the baseline schema; billing, RLS etc. live in db/migrations.
+  npm run db:migrate
+  if ($LASTEXITCODE -ne 0) { Pop-Location; throw "db:migrate failed" }
   Pop-Location
   Write-Host "[4/5] Database ready" -ForegroundColor Green
 } else {
