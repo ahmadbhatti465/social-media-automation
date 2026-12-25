@@ -1,4 +1,5 @@
 import { prompt } from "./prompts";
+import { assertConfigured, simulated } from "./providers";
 import { tSql } from "./tenant";
 import type { Client, Lead } from "./types";
 
@@ -6,7 +7,10 @@ const API = "https://api.vapi.ai";
 const KEY = process.env.VAPI_API_KEY || "";
 const APP_URL = (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
 
-export const VAPI_MOCK = process.env.MOCK_MODE === "true" || !KEY;
+const CONFIGURED = Boolean(KEY && process.env.VAPI_PHONE_NUMBER_ID);
+export const VAPI_MOCK = simulated(CONFIGURED);
+/** Calls can be placed, or are simulated. */
+export const VAPI_READY = CONFIGURED || VAPI_MOCK;
 
 // Audit H5: this must match the route that actually handles Vapi tool calls and
 // end-of-call reports (app/api/v1/calls/webhook). The old /api/webhooks/vapi
@@ -158,6 +162,7 @@ export async function startCall(
     return { providerCallId: id, mode: "mock" };
   }
 
+  assertConfigured(CONFIGURED, "Calls are");
   const assistantId = await ensureAssistant(client);
   const res = await fetch(`${API}/call`, {
     method: "POST",

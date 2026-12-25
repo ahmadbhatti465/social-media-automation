@@ -7,6 +7,8 @@ export const EVENT_KINDS = [
   "outcome.lead",
   "outcome.tool_success",
   "usage.kilotoken",
+  "usage.call_minute",
+  "usage.sms_segment",
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 export type EventType = "task" | "outcome" | "usage";

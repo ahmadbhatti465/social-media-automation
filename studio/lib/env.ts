@@ -33,15 +33,18 @@ const REQUIRED_PRODUCTION_VARS = [
   "TOKEN_ENC_KEY",
 ] as const;
 
-const PROVIDER_VARS = [
-  "OPENAI_API_KEY",
-  "RESEND_API_KEY",
-  "POSTIZ_API_KEY",
-  "VAPI_API_KEY",
-  "VAPI_WEBHOOK_SECRET",
-  "TWILIO_ACCOUNT_SID",
-  "TWILIO_AUTH_TOKEN",
-  "TWILIO_PHONE_NUMBER",
+/** Every install writes copy, makes images and sends email. */
+const PROVIDER_VARS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "RESEND_API_KEY"] as const;
+
+/**
+ * Optional features. Filling in any `on` value turns the feature on, and then
+ * all of it must be there. With none of them set the feature is off, and using
+ * it is an error rather than a pretend success (lib/providers.ts).
+ */
+const FEATURES = [
+  { name: "calls", on: ["VAPI_API_KEY"], needs: ["VAPI_API_KEY", "VAPI_WEBHOOK_SECRET", "VAPI_PHONE_NUMBER_ID"] },
+  { name: "text messages", on: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER"], needs: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER"] },
+  { name: "publishing through Postiz", on: ["POSTIZ_API_KEY"], needs: ["POSTIZ_API_KEY", "POSTIZ_API_URL"] },
 ] as const;
 
 let validated = false;
@@ -85,6 +88,12 @@ export function validateEnv(): void {
     for (const key of PROVIDER_VARS) {
       if (isPlaceholder(process.env[key])) {
         problems.push(`${key} is not configured (required when MOCK_MODE=false)`);
+      }
+    }
+    for (const f of FEATURES) {
+      if (!f.on.some((key) => process.env[key]?.trim())) continue;
+      for (const key of f.needs) {
+        if (isPlaceholder(process.env[key])) problems.push(`${key} is not configured (${f.name} is partly set up)`);
       }
     }
   }

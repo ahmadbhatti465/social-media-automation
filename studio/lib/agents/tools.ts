@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { completeJson, type LlmUsage } from "../llm";
-import { generateImage } from "../ai";
+import { generateImage, MOCK_MODE } from "../ai";
+import { recordCost } from "../costs";
 import { putObject, mediaUrl } from "../storage";
 import { createPost, POSTIZ_MOCK } from "../postiz";
 import { withTenant } from "../tenant";
@@ -86,6 +87,8 @@ export const TOOLS = {
     describe: (i) => `Rendering visual: ${i.prompt.slice(0, 60)}`,
     async run(ctx, i) {
       const img = await generateImage(i.prompt);
+      // Recorded before storing: the image is paid for even if the upload fails. Counts towards the goal's cost cap.
+      await recordCost({ clientId: ctx.clientId, pipeline: "image", provider: MOCK_MODE ? "mock" : "openai", units: 1, costUsd: img.costUsd, goalId: ctx.goalId });
       const key = `goals/${ctx.goalId}/${i.postId}.${img.ext}`;
       await putObject(key, img.buffer, img.contentType);
       return { output: { mediaUrl: mediaUrl(key), key } };

@@ -1,8 +1,10 @@
+import { assertConfigured, simulated } from "./providers";
+
 const BASE = (process.env.POSTIZ_API_URL || "").replace(/\/$/, "");
 const KEY = process.env.POSTIZ_API_KEY || "";
 
-export const POSTIZ_MOCK =
-  process.env.MOCK_MODE === "true" || !BASE || !KEY;
+const CONFIGURED = Boolean(BASE && KEY);
+export const POSTIZ_MOCK = simulated(CONFIGURED);
 
 export interface PostizTarget {
   integrationId: string;
@@ -33,6 +35,7 @@ export async function createPost(
     return { id, mode: "mock", scheduledFor: scheduledFor.toISOString() };
   }
 
+  assertConfigured(CONFIGURED, "Publishing through Postiz is");
   const body = {
     type: "schedule",
     date: scheduledFor.toISOString(),
@@ -66,7 +69,7 @@ export async function createPost(
 export async function listIntegrations(): Promise<
   { id: string; platform: string; name: string }[]
 > {
-  if (POSTIZ_MOCK) return [];
+  if (POSTIZ_MOCK || !CONFIGURED) return [];
   const res = await fetch(`${BASE}/integrations`, {
     headers: { Authorization: KEY },
   });
@@ -80,7 +83,7 @@ export async function listIntegrations(): Promise<
 }
 
 export async function deletePost(id: string): Promise<void> {
-  if (POSTIZ_MOCK) return;
+  if (POSTIZ_MOCK || !CONFIGURED) return;
   await fetch(`${BASE}/posts/${id}`, {
     method: "DELETE",
     headers: { Authorization: KEY },

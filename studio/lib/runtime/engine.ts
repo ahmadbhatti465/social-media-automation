@@ -215,7 +215,7 @@ async function step(clientId: string, run: RunRow): Promise<RunNext> {
     span.setAttributes({ "gen_ai.usage.input_tokens": t.usage.tokensIn, "gen_ai.usage.output_tokens": t.usage.tokensOut, "gen_ai.response.finish_reasons": [t.stopReason] });
     return t;
   });
-  const cost = llmCostUsd(turn.usage.tokensIn, turn.usage.tokensOut);
+  const cost = llmCostUsd(model, turn.usage.tokensIn, turn.usage.tokensOut);
   const stepId = await logRunStep(clientId, run.id, {
     kind: "llm", message: text(turn.content).slice(0, 500) || `Model requested ${turn.content.filter((b) => b.type === "tool_use").length} tool call(s)`,
     tokensIn: turn.usage.tokensIn, tokensOut: turn.usage.tokensOut, costUsd: cost, latencyMs: Date.now() - t0,

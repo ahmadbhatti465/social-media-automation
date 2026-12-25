@@ -1,9 +1,11 @@
+import { assertConfigured, simulated } from "./providers";
+
 const SID = process.env.TWILIO_ACCOUNT_SID || "";
 const TOKEN = process.env.TWILIO_AUTH_TOKEN || "";
 const FROM = process.env.TWILIO_PHONE_NUMBER || "";
 
-export const TWILIO_MOCK =
-  process.env.MOCK_MODE === "true" || !SID || !TOKEN || !FROM;
+const CONFIGURED = Boolean(SID && TOKEN && FROM);
+export const TWILIO_MOCK = simulated(CONFIGURED);
 
 export interface SmsResult {
   sid: string;
@@ -17,6 +19,7 @@ export async function sendSms(to: string, body: string): Promise<SmsResult> {
     return { sid: `mock-sms-${Math.random().toString(36).slice(2, 10)}`, mode: "mock" };
   }
 
+  assertConfigured(CONFIGURED, "Text messages are");
   const form = new URLSearchParams({ To: to, From: FROM, Body: body });
   const res = await fetch(
     `https://api.twilio.com/2010-04-01/Accounts/${SID}/Messages.json`,

@@ -114,11 +114,15 @@ Hashtags must be real, niche-relevant, and start with #.`,
   }
 }
 
+// USD per million tokens for gpt-image-1, and a portrait image at medium quality when the
+// API reports no usage. Estimates: check them against OpenAI's price list when it changes.
+const IMAGE_IN = 5, IMAGE_OUT = 40, IMAGE_FALLBACK_USD = 0.063;
+
 export async function generateImage(
   promptText: string,
-): Promise<{ buffer: Buffer; contentType: string; ext: string }> {
+): Promise<{ buffer: Buffer; contentType: string; ext: string; costUsd: number }> {
   if (MOCK_MODE) {
-    return { buffer: mock.image(promptText), contentType: "image/svg+xml", ext: "svg" };
+    return { buffer: mock.image(promptText), contentType: "image/svg+xml", ext: "svg", costUsd: 0 };
   }
   // gpt-image-1 supports portrait 1024x1536; the SDK's base types are narrower.
   const params = {
@@ -130,7 +134,9 @@ export async function generateImage(
   const res = await oa().images.generate(params as never);
   const b64 = res.data?.[0]?.b64_json;
   if (!b64) throw new Error("image generation returned no data");
-  return { buffer: Buffer.from(b64, "base64"), contentType: "image/png", ext: "png" };
+  const usage = (res as { usage?: { input_tokens?: number; output_tokens?: number } }).usage;
+  const costUsd = usage?.output_tokens ? ((usage.input_tokens ?? 0) * IMAGE_IN + usage.output_tokens * IMAGE_OUT) / 1e6 : IMAGE_FALLBACK_USD;
+  return { buffer: Buffer.from(b64, "base64"), contentType: "image/png", ext: "png", costUsd };
 }
 
 export async function scoreLead(

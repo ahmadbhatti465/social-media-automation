@@ -106,6 +106,7 @@ export async function produce(client: Client, id: string): Promise<ContentItem> 
       if (!ai.MOCK_MODE) {
         const still = await ai.generateImage(visualPrompt);
         images.push(still.buffer);
+        await recordCost({ clientId: client.id, pipeline: "image", provider: "openai", units: 1, costUsd: still.costUsd });
       }
       const video = await renderSlideshow({
         images,
@@ -133,7 +134,7 @@ export async function produce(client: Client, id: string): Promise<ContentItem> 
         pipeline: "image",
         provider: ai.MOCK_MODE ? "mock" : "openai",
         units: 1,
-        costUsd: ai.MOCK_MODE ? 0 : 0.04,
+        costUsd: image.costUsd,
       });
     }
   } catch (err) {
