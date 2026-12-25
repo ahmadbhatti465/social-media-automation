@@ -3,11 +3,13 @@ import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/auth";
 import { getOnboarding, type StepId } from "@/lib/onboarding";
-import { dismissOnboardingAction, firstAgentAction, firstPolicyAction, firstRunAction, nameWorkspaceAction } from "@/lib/onboarding-actions";
+import { dismissOnboardingAction, firstPolicyAction, nameWorkspaceAction } from "@/lib/onboarding-actions";
 import { packFor } from "@/lib/industries";
 import { resolveClient } from "@/lib/queries";
 import { can } from "@/lib/rbac";
-import { TEMPLATES } from "@/lib/runtime/templates";
+import { ADAPTERS, PLATFORM_IDS } from "@/lib/platforms";
+import { GoalForm } from "../command-center/goal-form";
+import { VoiceForm } from "../command-center/voice-form";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +22,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const next = o.steps.find((s) => !s.done && !s.optional)?.id ?? o.steps.find((s) => !s.done)?.id;
 
   const { labels } = packFor(client.industry);
+  const ready = PLATFORM_IDS.filter((id) => ADAPTERS[id].configured());
 
   const body: Record<StepId, React.ReactNode> = {
     workspace: (
@@ -31,24 +34,19 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         <button className="btn btn-primary" type="submit">Save</button>
       </form>
     ),
-    agent: (
-      <form action={firstAgentAction} className="stack">
-        {TEMPLATES.filter((t) => !t.workflowHref).map((t, i) => (
-          <label key={t.id} className="tiny"><input type="radio" name="template" value={t.id} defaultChecked={i === 0} /> <strong>{t.name}</strong>. {t.description}</label>
-        ))}
-        <label className="tiny">Name (optional)<input className="input" name="name" maxLength={60} placeholder="Uses the template's name" /></label>
-        <p className="tiny faint">It starts in manual mode: a person approves every action that isn&apos;t read-only.</p>
-        <button className="btn btn-primary" type="submit">Create agent</button>
-      </form>
+    voice: (
+      <div className="stack">
+        <p className="tiny">It reads how you write and what you sell, then shows you what it learned.</p>
+        <VoiceForm client={client} setup />
+      </div>
     ),
-    test: o.agentId ? (
-      <form action={firstRunAction} className="stack">
-        <input type="hidden" name="agent_id" value={o.agentId} />
-        <label className="tiny">Task<textarea className="input" name="instruction" rows={3} required minLength={3} maxLength={10000} defaultValue="Tell me the current date and time, and list what you can help with." /></label>
-        <p className="tiny faint">This is a dry run: anything that would change something is simulated, and it isn&apos;t billed as a task.</p>
-        <button className="btn btn-primary" type="submit">Start dry run</button>
-      </form>
-    ) : <p className="tiny faint">Create an agent first.</p>,
+    connect: (
+      <div className="stack">
+        {ready.length ? ready.map((id) => <p key={id}><a className="btn" href={`/api/oauth/${id}/start`}>Connect {ADAPTERS[id].label}</a></p>) : <p className="tiny">No platform is set up on this installation yet. You can still write and approve posts.</p>}
+        <p className="tiny faint">You can do this later. Drafts do not need it, publishing does.</p>
+      </div>
+    ),
+    campaign: <GoalForm client={client} setup />,
     guardrails: (
       <form action={firstPolicyAction} className="stack">
         <label className="tiny">Most to spend on AI models per day, all agents together (USD)<input className="input" type="number" name="max_day_usd" min={1} max={100000} step={1} defaultValue={10} required /></label>
@@ -64,8 +62,8 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   return (
     <>
       <div className="page-head animate-in delay-75">
-        <div><h1>{o.complete ? "You're set up" : "Get started"}</h1><p>{o.complete ? "Your agents are ready to work." : `${o.remaining} ${o.remaining === 1 ? "step" : "steps"} left.`}</p></div>
-        {o.complete ? <Link className="btn btn-primary" href="/agents">Go to agents</Link> : <form action={dismissOnboardingAction}><button className="btn btn-ghost" type="submit">Skip setup</button></form>}
+        <div><h1>{o.complete ? "You're set up" : "Your first posts, in one sitting"}</h1><p>{o.complete ? "Your first drafts are waiting in the Command Center." : `${o.remaining} ${o.remaining === 1 ? "step" : "steps"} left.`}</p></div>
+        {o.complete ? <Link className="btn btn-primary" href="/command-center">Go to the Command Center</Link> : <form action={dismissOnboardingAction}><button className="btn btn-ghost" type="submit">Skip setup</button></form>}
       </div>
       {sp.error ? <div className="notice notice-danger" role="alert">{sp.error}</div> : null}
       <section className="card">

@@ -1,4 +1,7 @@
+import dnsCb from "node:dns";
 import dns from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import net from "node:net";
 
 /** True for loopback, private, link-local, CGNAT, multicast and other non-public addresses. */
@@ -150,4 +153,52 @@ export async function readCapped(res: Response, max = MAX_RESPONSE_BYTES): Promi
     chunks.push(value);
   }
   return { text: Buffer.concat(chunks).toString("utf8"), truncated };
+}
+
+/** Looks a name up for the connection itself, so the address that was checked is the one connected to. */
+const publicLookup: net.LookupFunction = (host, opts, cb) => {
+  dnsCb.lookup(host, { ...opts, all: true }, (err, found) => {
+    const addrs = found as unknown as { address: string; family: number }[];
+    if (err) return cb(err, "", 0);
+    if (!addrs.length || (!allowPrivate() && addrs.some((a) => isPrivateIp(a.address)))) return cb(new Error("that address is not public"), "", 0);
+    if ((opts as { all?: boolean }).all) (cb as unknown as (e: null, a: typeof addrs) => void)(null, addrs);
+    else cb(null, addrs[0].address, addrs[0].family);
+  });
+};
+
+const MAX_PAGE_BYTES = 1024 * 1024;
+
+/** The page's own words about its encoding, which is not always UTF-8 outside English. */
+function decode(body: Buffer, type: string): string {
+  const label = /charset=["']?([\w-]+)/i.exec(type)?.[1] ?? /<meta[^>]{0,200}charset=["']?([\w-]+)/i.exec(body.subarray(0, 4096).toString("latin1"))?.[1] ?? "utf-8";
+  try { return new TextDecoder(label).decode(body); } catch { return body.toString("utf8"); }
+}
+
+/** Fetches a public web page that a user typed in. Each redirect is checked again; nothing is sent but the request. */
+export async function safeGet(start: URL, o: { accept: RegExp; timeoutMs?: number }): Promise<{ url: URL; text: string }> {
+  const deadline = Date.now() + (o.timeoutMs ?? 12_000);
+  let url = start;
+  for (let hop = 0; hop < 5; hop++) {
+    url = assertSafeUrl(url.toString(), [url.hostname.replace(/^\[|\]$/g, "")]);
+    if (url.port && !allowPrivate()) throw new Error("only the standard web port is allowed");
+    const res = await new Promise<{ status: number; location: string; type: string; body: Buffer }>((resolve, reject) => {
+      const lib = url.protocol === "https:" ? https : http;
+      const left = Math.max(1, deadline - Date.now());
+      const req = lib.get(url, { lookup: publicLookup, headers: { "User-Agent": "Mozilla/5.0 (compatible; StudioSiteReader/1.0)", Accept: "text/html,application/xhtml+xml", "Accept-Encoding": "identity" } }, (r) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        const done = () => { clearTimeout(timer); resolve({ status: r.statusCode ?? 0, location: r.headers.location ?? "", type: r.headers["content-type"] ?? "", body: Buffer.concat(chunks) }); };
+        r.on("data", (c: Buffer) => { size += c.length; chunks.push(c); if (size > MAX_PAGE_BYTES) { done(); req.destroy(); } });
+        r.on("end", done);
+        r.on("error", reject);
+      });
+      const timer = setTimeout(() => req.destroy(new Error("it took too long to answer")), left);
+      req.on("error", (e) => { clearTimeout(timer); reject(e); });
+    });
+    if ([301, 302, 303, 307, 308].includes(res.status) && res.location) { url = new URL(res.location, url); continue; }
+    if (res.status !== 200) throw new Error(`it answered with an error (${res.status})`);
+    if (!o.accept.test(res.type)) throw new Error("it is not a web page");
+    return { url, text: decode(res.body, res.type) };
+  }
+  throw new Error("it redirects too many times");
 }

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after as afterResponse } from "next/server";
 import { audit } from "./audit";
 import { assertCanRun } from "./billing/entitlements";
 import { requireUser } from "./auth";
@@ -13,7 +14,10 @@ import { approvePost, editPost, regeneratePost, rejectPost, type ReviewResult } 
 import { underCostCap } from "./costs";
 import { deleteConnection } from "./platforms/connections";
 import { resolveReply } from "./goals/engage";
-import { addMemory, deleteMemory, MEMORY_KINDS, type MemoryKind } from "./memory";
+import { addMemory, deleteMemory, MEMORY_KINDS, updateMemory, type MemoryKind } from "./memory";
+import { checkDestination } from "./links";
+import { learnVoice } from "./voice/learn";
+import { learnFromEdit, learnFromReason } from "./voice/lessons";
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const PLATFORMS = ["linkedin", "x", "instagram", "meta"];
@@ -30,6 +34,7 @@ const bounce = (path: string, err: unknown): never => redirect(`${path}?error=${
 
 export async function createGoalAction(fd: FormData): Promise<void> {
   const { client } = await scope();
+  const from = str(fd, "from") === "onboarding" ? "/onboarding" : "/command-center";
   let id = "";
   try {
     const objective = str(fd, "objective");
@@ -37,21 +42,22 @@ export async function createGoalAction(fd: FormData): Promise<void> {
     const platforms = fd.getAll("platforms").map(String).filter((p) => PLATFORMS.includes(p));
     if (!platforms.length) throw new Error("Pick at least one platform.");
     const days = Math.min(60, Math.max(1, Number(fd.get("days")) || 7));
+    const destination = checkDestination(str(fd, "destination") === "url" ? str(fd, "destination_url") || "?" : str(fd, "destination"));
     await assertCanRun(client.id);
     if (!(await underCostCap(client.id, client.monthly_cost_cap_usd))) throw new Error("Monthly cost cap reached.");
     const banned = str(fd, "banned").split(",").map((s) => s.trim()).filter(Boolean);
     id = await withTenant(client.id, async (db) => {
       const { rows } = await db.query<{ autopilot_mode: boolean }>(`SELECT autopilot_mode FROM workspace_settings WHERE client_id=$1`, [client.id]);
       const r = await db.query<{ id: string }>(
-        `INSERT INTO campaign_goals (client_id, objective, audience, platforms, ends_at, voice_json, kpi_targets, autopilot, cost_cap_usd)
-         VALUES ($1,$2,$3,$4, now() + ($5 || ' days')::interval, $6, $7, $8, $9) RETURNING id`,
+        `INSERT INTO campaign_goals (client_id, objective, audience, platforms, ends_at, voice_json, kpi_targets, autopilot, cost_cap_usd, destination)
+         VALUES ($1,$2,$3,$4, now() + ($5 || ' days')::interval, $6, $7, $8, $9, $10) RETURNING id`,
         [client.id, objective, str(fd, "audience"), platforms, String(days),
           JSON.stringify({ tone: str(fd, "tone"), banned }), JSON.stringify({ target: str(fd, "kpi") }),
-          !!rows[0]?.autopilot_mode, Math.min(500, Math.max(1, Number(fd.get("budget")) || 25))]);
+          !!rows[0]?.autopilot_mode, Math.min(500, Math.max(1, Number(fd.get("budget")) || 25)), destination]);
       return r.rows[0].id;
     });
     await enqueueAdvance(client.id, id, { tag: "start" });
-  } catch (e) { bounce("/command-center", e); }
+  } catch (e) { bounce(from, e); }
   redirect(`/command-center/${id}`);
 }
 
@@ -75,10 +81,16 @@ export async function reviewPostAction(fd: FormData): Promise<void> {
   try {
     goalId = await postGoal(client.id, postId);
     if (op === "approve") await after(await approvePost(client.id, user.id, postId), client.id, goalId);
-    else if (op === "reject") await after(await rejectPost(client.id, postId), client.id, goalId);
-    else if (op === "regenerate") await after(await regeneratePost(client.id, postId), client.id, goalId);
+    else if (op === "reject" || op === "regenerate") {
+      const reason = str(fd, "reason");
+      // Saved first, so the new draft already follows it.
+      if (reason) await learnFromReason(client.id, reason, postId);
+      await after(op === "reject" ? await rejectPost(client.id, postId) : await regeneratePost(client.id, postId), client.id, goalId);
+    }
     else if (op === "edit") {
-      const r = await editPost(client.id, postId, str(fd, "body"));
+      const body = str(fd, "body");
+      const r = await editPost(client.id, postId, body);
+      learnLater(client.id, r.before, body, postId);
       if (!r.passed) throw new Error(`Saved, but it fails checks: ${r.issues.join("; ")}`);
     } else throw new Error("unknown action");
   } catch (e) { bounce(goalId ? `/command-center/${goalId}` : "/command-center", e); }
@@ -106,6 +118,27 @@ export async function disconnectAction(fd: FormData): Promise<void> {
   await audit({ clientId: client.id, actor: { type: "user", id: user.id }, action: "connection.disconnect", target: str(fd, "platform") });
   revalidatePath("/command-center");
   redirect("/command-center?saved=1");
+}
+
+/** Learning asks a model, so it happens after the page has answered, and a failure costs the person nothing. */
+function learnLater(clientId: string, before: string, body: string, ref: string): void {
+  afterResponse(() => learnFromEdit(clientId, before, body, ref).catch((e) => console.error("[voice] no lesson from edit:", (e as Error).message)));
+}
+
+export async function learnVoiceAction(fd: FormData): Promise<void> {
+  const { user, client } = await scope();
+  const next = str(fd, "from") === "onboarding" ? "&next=onboarding" : "";
+  let r = { pages: 0, learned: 0 };
+  try { r = await learnVoice(client, user.id, { website: str(fd, "website"), samples: fd.getAll("sample").map(String) }); } catch (e) { bounce(next ? "/onboarding" : "/command-center/memory", e); }
+  revalidatePath("/command-center/memory");
+  redirect(`/command-center/memory?learned=${r.learned}&pages=${r.pages}${next}`);
+}
+
+export async function updateMemoryAction(fd: FormData): Promise<void> {
+  const { client } = await scope();
+  try { await updateMemory(client.id, str(fd, "id"), str(fd, "text")); } catch (e) { bounce("/command-center/memory", e); }
+  revalidatePath("/command-center/memory");
+  redirect("/command-center/memory?saved=1");
 }
 
 export async function addMemoryAction(fd: FormData): Promise<void> {

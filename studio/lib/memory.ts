@@ -2,11 +2,11 @@ import OpenAI from "openai";
 import { recordCost } from "./costs";
 import { withTenant } from "./tenant";
 
-export type MemoryKind = "tone" | "product" | "top_post" | "visual_token" | "banned_word";
-export const MEMORY_KINDS: MemoryKind[] = ["tone", "product", "top_post", "visual_token", "banned_word"];
+export type MemoryKind = "tone" | "product" | "top_post" | "visual_token" | "banned_word" | "sample" | "lesson";
+export const MEMORY_KINDS: MemoryKind[] = ["tone", "lesson", "sample", "product", "banned_word", "top_post", "visual_token"];
 
 const HASH_DIM = 256;
-const HASH_MODEL = `hash-${HASH_DIM}`;
+const HASH_MODEL = `hash-${HASH_DIM}-u`; // -u: reads every alphabet, so older vectors are made again
 const OPENAI_MODEL = () => process.env.OPENAI_EMBED_MODEL || "text-embedding-3-small";
 const MOCK = () => process.env.MOCK_MODE === "true";
 
@@ -26,7 +26,7 @@ const STOP = new Set("a an and are as at be but by for from has have how i if in
 
 /** Deterministic lexical embedding (signed feature hashing over unigrams + bigrams). Offline fallback and test model. */
 export function hashEmbed(text: string): number[] {
-  const toks = (text.toLowerCase().match(/[a-z0-9']+/g) ?? []).filter((t) => !STOP.has(t));
+  const toks = (text.toLowerCase().match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]|[\p{L}\p{M}\p{N}']+/gu) ?? []).filter((t) => !STOP.has(t));
   const v = new Array<number>(HASH_DIM).fill(0);
   const add = (f: string, w: number) => { const h = fnv(f); v[h % HASH_DIM] += (h & 0x80000000 ? -1 : 1) * w; };
   toks.forEach((t, i) => { add(t, 1); if (i > 0) add(`${toks[i - 1]} ${t}`, 0.7); });
@@ -73,9 +73,18 @@ export async function addMemory(clientId: string, kind: MemoryKind, text: string
 export const deleteMemory = (clientId: string, id: string) =>
   withTenant(clientId, (db) => db.query(`DELETE FROM brand_memory WHERE id=$1 AND client_id=$2`, [id, clientId]));
 
+/** Corrects an entry. It then counts as the person's own words, so reading the website again leaves it alone. */
+export async function updateMemory(clientId: string, id: string, text: string): Promise<void> {
+  const clean = text.trim().slice(0, 4000);
+  if (!clean) throw new Error("Write something, or delete the entry.");
+  const r = await withTenant(clientId, (db) => db.query(
+    `UPDATE brand_memory SET text=$3, embedding=NULL, metadata = metadata || '{"source":"you"}'::jsonb WHERE id=$1 AND client_id=$2 AND text <> $3`, [id, clientId, clean]));
+  if (r.rowCount) await backfillEmbeddings(clientId, 5).catch(() => 0); // retrieve() tries again if this fails
+}
+
 export const listMemory = (clientId: string) =>
-  withTenant(clientId, async (db) => (await db.query<{ id: string; kind: MemoryKind; text: string; embedded: boolean; created_at: Date }>(
-    `SELECT id, kind, text, (embedding IS NOT NULL) AS embedded, created_at FROM brand_memory WHERE client_id=$1 ORDER BY created_at DESC LIMIT 200`, [clientId])).rows);
+  withTenant(clientId, async (db) => (await db.query<{ id: string; kind: MemoryKind; text: string; embedded: boolean; source: string; created_at: Date }>(
+    `SELECT id, kind, text, (embedding IS NOT NULL) AS embedded, coalesce(metadata->>'source','') AS source, created_at FROM brand_memory WHERE client_id=$1 ORDER BY created_at DESC LIMIT 200`, [clientId])).rows);
 
 /** Embeds rows that have no vector, or a vector from a different model (e.g. after adding an OpenAI key). */
 export async function backfillEmbeddings(clientId: string, limit = 100): Promise<number> {
@@ -94,7 +103,7 @@ export interface Recalled { id: string; kind: MemoryKind; text: string; score: n
 
 /** Top-k most relevant memories for a query. Cosine is computed in-app over the tenant's (capped) rows. */
 export async function retrieve(clientId: string, query: string, opts: { k?: number; kinds?: MemoryKind[] } = {}): Promise<{ items: Recalled[]; degraded: string }> {
-  const { k = 8, kinds = ["tone", "product", "top_post", "visual_token"] } = opts;
+  const { k = 8, kinds = ["tone", "product", "top_post", "visual_token", "sample"] } = opts;
   let degraded = "";
   let qv: number[] | null = null;
   let model = activeModel();

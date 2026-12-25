@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+
+import { recordCost } from "../costs";
+import type { LlmUsage } from "../llm";
 import { withTenant } from "../tenant";
 import { recordBillableSafe } from "./meter";
 
@@ -18,3 +22,11 @@ export const meterPostPublished = (clientId: string, postId: string) =>
 
 export const meterTokens = (clientId: string, stepId: string, tokens: number) =>
   recordBillableSafe({ clientId, kind: "usage.kilotoken", quantity: Math.round((tokens / 1000) * 1000) / 1000, ref: stepId, idempotencyKey: `usage:step:${stepId}` });
+
+/** Model work outside a campaign, such as reading a website: kept in the cost ledger and charged by tokens, like the rest. */
+export async function recordLlm(clientId: string, usage: LlmUsage, what: string): Promise<void> {
+  const tokens = usage.tokensIn + usage.tokensOut;
+  if (!tokens) return;
+  await recordCost({ clientId, pipeline: "llm", provider: "anthropic", units: tokens, costUsd: usage.costUsd, tokensIn: usage.tokensIn, tokensOut: usage.tokensOut, meta: { what } });
+  await meterTokens(clientId, randomUUID(), tokens);
+}

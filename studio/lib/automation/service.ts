@@ -7,7 +7,8 @@ import { callQueue, outreach, scoreLead, startCall } from "../leads";
 import { callsUnavailable } from "../comms/accounts";
 import { mayContact } from "../comms/gate";
 import { captureError } from "../ops/errors";
-import { reportRecipients, sendWeeklyReport } from "../reports";
+import { reportRecipients, sendMonthlyReport, sendWeeklyReport } from "../reports";
+import { lastMonth } from "../results";
 import { sMany, tMany, tOne, tSql } from "../tenant";
 import type { Client, Lead } from "../types";
 import { isTask, nextRun, TASKS, tooLate, type TaskDef, type TaskName } from "./schedule";
@@ -82,7 +83,7 @@ export async function runScheduled(run: DueRun, now = new Date()): Promise<"stal
   if (tooLate(task, slot, now)) { await finish("skipped", "Missed its time, so it waits for the next one."); return "skipped"; }
   const why = await unavailable(clientId, task);
   if (why) { await finish("skipped", why); return "skipped"; }
-  if (task !== "report") { // the report is an email about past work; everything else spends
+  if (task !== "report" && task !== "monthly") { // the reports are emails about past work; everything else spends
     try { await guardLegacySpend(client); } catch (e) { await finish("skipped", (e as Error).message); return "skipped"; }
   }
   try {
@@ -127,6 +128,12 @@ const WORK: Record<TaskName, (client: Client, now: Date) => Promise<string>> = {
     const to = await reportRecipients(client.id);
     if (!to.length) throw new Error("No workspace owner to send the report to.");
     await sendWeeklyReport(client, to);
+    return `Sent to ${to.length} ${to.length === 1 ? "person" : "people"}`;
+  },
+  async monthly(client, now) {
+    const to = await reportRecipients(client.id);
+    if (!to.length) throw new Error("No workspace owner to send the report to.");
+    await sendMonthlyReport(client, to, lastMonth(client.timezone, now));
     return `Sent to ${to.length} ${to.length === 1 ? "person" : "people"}`;
   },
   async reactivation(client) {

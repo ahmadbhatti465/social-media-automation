@@ -5,7 +5,9 @@ import { generateImage, MOCK_MODE } from "../ai";
 import { recordCost } from "../costs";
 import { putObject, mediaUrl } from "../storage";
 import { createPost, POSTIZ_MOCK } from "../postiz";
+import { getWorkspace } from "../queries";
 import { withTenant } from "../tenant";
+import { researchTopics } from "./research";
 import { gate, type RiskTier, type WorkspacePolicy } from "./risk";
 import { logStep, timed, type Role } from "./steps";
 import { clip, limitFor } from "./platforms";
@@ -36,23 +38,9 @@ export const TOOLS = {
   fetch_trending_topics: {
     tier: "LOW",
     schema: z.object({ topic: z.string(), platforms: z.array(Platform) }),
-    describe: (i) => `Researching trends for "${i.topic}" on ${i.platforms.join(", ")}`,
-    async run(_ctx, i) {
-      // No live trends API is wired; topics come from model knowledge and are labelled as such.
-      const { value, usage } = await completeJson({
-        system: "You are a social media trend researcher. Be specific and avoid invented statistics.",
-        instruction: `List 5 timely content angles for the topic and platforms. Return {"topics":[{"title":string,"why":string}]}.`,
-        data: i,
-        schema: z.object({ topics: z.array(z.object({ title: z.string(), why: z.string() })).min(1) }),
-        mock: () => ({
-          topics: [
-            { title: `${i.topic}: myth vs reality`, why: "Myth-busting formats drive saves and shares" },
-            { title: `Behind the scenes of ${i.topic}`, why: "Authenticity performs on LinkedIn and Instagram" },
-            { title: `3 quick wins for ${i.topic}`, why: "Listicles are easy to skim" },
-          ],
-        }),
-      });
-      return { output: { source: "model_knowledge", ...value }, usage };
+    describe: (i) => `Looking at what people are talking about for "${i.topic}" on ${i.platforms.join(", ")}`,
+    async run(ctx, i) {
+      return researchTopics(await getWorkspace(ctx.clientId), i);
     },
   } satisfies ToolDef<{ topic: string; platforms: string[] }, unknown>,
 
@@ -61,6 +49,8 @@ export const TOOLS = {
     schema: z.object({
       platform: Platform, angle: z.string(), hook: z.string(), objective: z.string(),
       brandContext: z.array(z.string()).default([]), voice: z.string().default(""),
+      /** The business's own writing, to imitate; and what it taught us by correcting drafts. */
+      samples: z.array(z.string()).default([]), lessons: z.array(z.string()).default([]),
       revisionNotes: z.array(z.string()).default([]),
       /** How to write for this workspace: language, country and industry rules. */
       brief: z.string().default(""),
@@ -71,7 +61,7 @@ export const TOOLS = {
     async run(_ctx, i) {
       const max = limitFor(i.platform) - i.reserve;
       const { value, usage } = await completeJson({
-        system: `You are a senior social copywriter writing native ${i.platform} copy. Hard limit ${max} characters, hashtags included. Never invent statistics, awards or guarantees. ${i.brief}`,
+        system: `You are a senior social copywriter writing native ${i.platform} copy. Hard limit ${max} characters, hashtags included. Never invent statistics, awards or guarantees. Write as the business itself would: imitate the rhythm, vocabulary and punctuation of "samples" without copying their sentences, and follow every one of "lessons". ${i.brief}`,
         instruction: `Write the post. Return {"body":string,"hashtags":string[],"mediaPrompt":string}. Fix every item in revisionNotes if present.`,
         data: { ...i, brief: undefined, reserve: undefined },
         schema: z.object({ body: z.string(), hashtags: z.array(z.string()).default([]), mediaPrompt: z.string().default("") }),

@@ -3,32 +3,35 @@ import { can } from "./rbac";
 import { withTenant } from "./tenant";
 import type { SessionUser } from "./types";
 
-export type StepId = "workspace" | "agent" | "test" | "guardrails" | "team" | "plan";
+export type StepId = "workspace" | "voice" | "connect" | "campaign" | "guardrails" | "team" | "plan";
 export interface OnboardingStep { id: StepId; title: string; done: boolean; optional: boolean }
-export interface Onboarding { steps: OnboardingStep[]; dismissed: boolean; complete: boolean; remaining: number; agentId: string | null }
+export interface Onboarding { steps: OnboardingStep[]; dismissed: boolean; complete: boolean; remaining: number }
 
-interface Facts { named: boolean; agentId: string | null; tested: boolean; guarded: boolean; teammates: boolean; paid: boolean; dismissed: boolean }
+interface Facts { named: boolean; voice: boolean; connected: boolean; campaign: boolean; guarded: boolean; teammates: boolean; paid: boolean; dismissed: boolean }
 
 /** Progress comes from what exists, so work done outside the wizard counts too. Pure. */
 export function onboardingFrom(f: Facts): Onboarding {
   const steps: OnboardingStep[] = [
     { id: "workspace", title: "Name your workspace", done: f.named, optional: false },
-    { id: "agent", title: "Create your first agent", done: !!f.agentId, optional: false },
-    { id: "test", title: "Try it safely", done: f.tested, optional: false },
-    { id: "guardrails", title: "Set your limits", done: f.guarded, optional: false },
+    { id: "voice", title: "Teach it your voice", done: f.voice, optional: false },
+    // Drafts can be written and approved without an account, and the platforms may take days to say yes.
+    { id: "connect", title: "Connect a social account", done: f.connected, optional: true },
+    { id: "campaign", title: "Draft your first campaign", done: f.campaign, optional: false },
+    { id: "guardrails", title: "Set spending limits for agents", done: f.guarded, optional: true },
     { id: "team", title: "Invite a teammate", done: f.teammates, optional: true },
     { id: "plan", title: "Choose a plan", done: f.paid, optional: true },
   ];
   const remaining = steps.filter((s) => !s.optional && !s.done).length;
-  return { steps, dismissed: f.dismissed, complete: remaining === 0, remaining, agentId: f.agentId };
+  return { steps, dismissed: f.dismissed, complete: remaining === 0, remaining };
 }
 
 export async function getOnboarding(clientId: string): Promise<Onboarding> {
   return withTenant(clientId, async (db) => onboardingFrom((await db.query<Facts>(
     `SELECT coalesce((SELECT onboarding ? 'workspace_at' FROM workspace_settings WHERE client_id=$1), false) AS named,
             coalesce((SELECT onboarding ? 'dismissed_at' FROM workspace_settings WHERE client_id=$1), false) AS dismissed,
-            (SELECT id FROM agents WHERE client_id=$1 ORDER BY created_at LIMIT 1) AS "agentId",
-            EXISTS (SELECT 1 FROM runs WHERE client_id=$1 AND status='SUCCEEDED') AS tested,
+            EXISTS (SELECT 1 FROM brand_memory WHERE client_id=$1 AND kind IN ('tone','sample')) AS voice,
+            EXISTS (SELECT 1 FROM social_connections WHERE client_id=$1) OR EXISTS (SELECT 1 FROM social_accounts WHERE client_id=$1) AS connected,
+            EXISTS (SELECT 1 FROM campaign_goals WHERE client_id=$1) AS campaign,
             EXISTS (SELECT 1 FROM policies WHERE client_id=$1 AND agent_id IS NULL) AS guarded,
             (SELECT count(*) FROM memberships WHERE client_id=$1) > 1 OR EXISTS (SELECT 1 FROM invites WHERE client_id=$1) AS teammates,
             EXISTS (SELECT 1 FROM subscriptions WHERE client_id=$1 AND status IN ('active','trialing')) AS paid`, [clientId])).rows[0]));

@@ -47,6 +47,8 @@ export interface LeadInput {
   consent_basis?: string;
   /** What the person agreed to, in the words they saw. */
   consent?: ConsentInput;
+  /** The code of the tracked link that brought them (`studio_link` in the address they arrived with). */
+  link?: string;
 }
 
 export async function ingestLead(
@@ -68,16 +70,18 @@ export async function ingestLead(
       LIMIT 1`,
     [client.id, email, phone],
   );
+  // First link wins: it is what brought them. Looked up inside the workspace, so a code from another one is ignored.
+  const linkId = input.link ? (await one<{ id: string }>(`SELECT id FROM tracked_links WHERE client_id = $1 AND code = $2`, [client.id, String(input.link).slice(0, 40)]))?.id ?? null : null;
   if (existing) {
-    await sql(`UPDATE leads SET updated_at = now() WHERE id = $1`, [existing.id]);
+    await sql(`UPDATE leads SET updated_at = now(), link_id = coalesce(link_id, $2) WHERE id = $1`, [existing.id, linkId]);
     if (input.consent) await recordConsent(client.id, existing.id, input.consent, by);
     return { lead: existing, created: false };
   }
 
   const lead = await one<Lead>(
     `INSERT INTO leads
-       (client_id, source, contact_name, business_name, email, phone, city, address, website, notes, consent_basis, status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'new')
+       (client_id, source, contact_name, business_name, email, phone, city, address, website, notes, consent_basis, link_id, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'new')
      RETURNING *`,
     [
       client.id,
@@ -91,6 +95,7 @@ export async function ingestLead(
       input.website || "",
       notes,
       input.consent_basis || "",
+      linkId,
     ],
   );
 

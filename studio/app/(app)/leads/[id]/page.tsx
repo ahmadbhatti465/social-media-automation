@@ -11,6 +11,7 @@ import { requireUser } from "@/lib/auth";
 import { recordConsentAction } from "@/lib/comms/actions";
 import { consentsOf, mayContact } from "@/lib/comms/gate";
 import { fmtDate, fmtDateTime, relative, titleCase } from "@/lib/format";
+import { cameFrom } from "@/lib/links";
 import { getLead, listAppointments, listLeadEvents, resolveClient } from "@/lib/queries";
 import { Icon, Mail, Phone } from "../../components/icons";
 
@@ -30,7 +31,8 @@ export default async function LeadDetailPage({
   const lead = await getLead(id, client.id);
   if (!lead || lead.client_id !== client.id) notFound();
 
-  const [events, appointments, consents, call, sms, email] = await Promise.all([
+  const [origin, events, appointments, consents, call, sms, email] = await Promise.all([
+    cameFrom(client.id, lead.id),
     listLeadEvents(lead.id, client.id),
     listAppointments(client.id),
     consentsOf(client.id, lead.id),
@@ -124,6 +126,12 @@ export default async function LeadDetailPage({
                 <span className="muted">City</span>
                 <span>{lead.city || "—"}</span>
               </div>
+              {origin ? (
+                <div className="list-row">
+                  <span className="muted">Came from</span>
+                  <span>{origin.goal_id ? <Link className="login-inline-link" href={`/command-center/${origin.goal_id}`}>{titleCase(origin.platform)} post: {origin.hook}</Link> : `Your ${titleCase(origin.platform)} profile`}</span>
+                </div>
+              ) : null}
               <div className="list-row">
                 <span className="muted">Note on consent</span>
                 <span>{lead.consent_basis || "—"}</span>

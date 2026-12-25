@@ -43,10 +43,10 @@ export async function rejectPost(clientId: string, postId: string): Promise<Revi
 }
 
 /** Edits copy and re-runs the deterministic critic so an edit can never smuggle in banned words. */
-export async function editPost(clientId: string, postId: string, body: string): Promise<{ passed: boolean; issues: string[] }> {
+export async function editPost(clientId: string, postId: string, body: string): Promise<{ passed: boolean; issues: string[]; before: string }> {
   const who = await getWorkspace(clientId);
   return withTenant(clientId, async (db) => {
-    const { rows } = await db.query<{ platform: string; goal_id: string; approval_status: string }>(`SELECT platform, goal_id, approval_status FROM campaign_posts WHERE id=$1 AND client_id=$2 FOR UPDATE`, [postId, clientId]);
+    const { rows } = await db.query<{ platform: string; goal_id: string; approval_status: string; body: string }>(`SELECT platform, goal_id, approval_status, body FROM campaign_posts WHERE id=$1 AND client_id=$2 FOR UPDATE`, [postId, clientId]);
     const p = rows[0];
     if (!p) throw new Error("post not found");
     const mem = await db.query<{ text: string }>(`SELECT text FROM brand_memory WHERE client_id=$1 AND kind='banned_word'`, [clientId]);
@@ -54,7 +54,7 @@ export async function editPost(clientId: string, postId: string, body: string): 
     issues.push(...checkDisclosures(body, who).map((f) => `${f.term}: ${f.suggestion}`));
     await db.query(`UPDATE campaign_posts SET body=$3, critic_json=$4, approval_status = CASE WHEN approval_status='approved' AND publish_status='none' THEN 'pending' ELSE approval_status END, updated_at=now() WHERE id=$1 AND client_id=$2`,
       [postId, clientId, body, JSON.stringify({ passed: issues.length === 0, issues })]);
-    return { passed: issues.length === 0, issues };
+    return { passed: issues.length === 0, issues, before: p.body };
   });
 }
 

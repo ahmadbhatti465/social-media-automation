@@ -17,7 +17,7 @@ export interface LegalDoc { title: string; intro: string; sections: { h: string;
 
 /** Everyone who receives customer data, and only when the feature is used. Keep in step with the code. */
 export const SUBPROCESSORS: { name: string; does: string; data: string; when: string }[] = [
-  { name: "Anthropic", does: "Writes and checks text", data: "Prompts, business profile, comments being answered", when: "Always" },
+  { name: "Anthropic", does: "Writes and checks text, searches the web for topics", data: "Prompts, business profile, the public text of your website, comments being answered", when: "Always" },
   { name: "OpenAI", does: "Writes text, makes images, compares text", data: "Prompts, business profile, lead details used for scoring and messages", when: "Always" },
   { name: "Resend", does: "Sends email", data: "Email addresses and message text", when: "Always" },
   { name: "Stripe", does: "Takes payment and works out tax", data: "Billing contact, address, tax number, card (held by Stripe, never by us)", when: "On a paid plan" },

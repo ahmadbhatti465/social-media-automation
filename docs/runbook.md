@@ -139,6 +139,12 @@ area: export changes back to JSON and commit them.
 | `N8N_VERSION` | no | Pinned n8n image tag (default `2.49.9`) |
 | `N8N_RUNNERS_AUTH_TOKEN` | yes in prod | Shared token between `n8n-worker` and the task runner |
 | `ANTHROPIC_API_KEY` | live only | agents and campaigns |
+| `WEB_RESEARCH` | no | default `true`: campaigns look up current topics with Claude web search ($10 per 1,000 searches) and show the pages found. Turn web search on in the Claude Console first |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | to sell plans | see "Setting up Stripe" below |
+| `STRIPE_TAX` | no | `true` = Stripe works out tax. Turn on Stripe Tax and add your registrations first |
+| `STRIPE_TRIAL_DAYS` | no | free trial length, default 14; `0` = none |
+| `LEGAL_COMPANY_NAME`, `LEGAL_ADDRESS`, `LEGAL_EMAIL`, `LEGAL_GOVERNING_LAW`, `LEGAL_HOSTING` | before selling | fill the gaps in the public terms and privacy pages |
+| `LEGAL_REVIEWED` | before selling | keep `false` until a lawyer has approved those pages; until then they say they are drafts |
 | `OPENAI_API_KEY` | live only | content text + image generation |
 | `POSTIZ_API_URL` / `POSTIZ_API_KEY` | optional | publishing for accounts not connected directly |
 | `VAPI_API_KEY` | for calls | outbound calling; without them calls are off |
@@ -158,6 +164,18 @@ area: export changes back to JSON and commit them.
 - calls are logged, not dialed;
 - email is logged, not sent;
 - login works without email delivery when `MOCK_MODE=true`.
+
+### Setting up Stripe
+
+1. Put the Stripe keys in `.env`. Start with test keys.
+2. In `studio/`, run `npm run stripe:setup`. It creates the plans and their local prices.
+3. Only after Stripe has agreed in writing that you may sell calls and texts, run
+   `npm run stripe:setup -- --calls`. Until then the add-on cannot be bought.
+
+### Settings that are gone
+
+`TWILIO_*`, `VAPI_ASSISTANT_ID` and `VAPI_PHONE_NUMBER_ID` are no longer read. Each
+workspace connects its own Twilio number under Settings → Calls, texts & email.
 
 ---
 
@@ -431,6 +449,10 @@ Postgres, then restart workers. Never point two Compose projects at one volume.
 - [ ] Quiet hours and DNC verified in the client's timezone.
 - [ ] `MOCK_MODE=false`; one real lead → text → call → booking → report cycle.
 - [ ] Weekly report recipients confirmed.
+- [ ] A company in a Stripe country, and Stripe's written answer on what you sell.
+- [ ] Terms, privacy pages and the consent texts on the enquiry page read by a lawyer.
+- [ ] One website read for its voice, one campaign with live sources, and one enquiry
+      through a tracked link, all with `MOCK_MODE=false`.
 - [ ] Backup + restore drill completed.
 - [ ] Incident contacts and escalation path written down.
 
@@ -444,7 +466,7 @@ Postgres, then restart workers. Never point two Compose projects at one volume.
 | `password authentication failed for user "app"` | volume initialized before `01-init.sh` | create role manually or use the `n8n` role |
 | Studio health 503 | DB unreachable / env validation failed | `docker compose logs postgres`, check disk; `docker compose logs studio` for env errors |
 | Login link never arrives | Resend key missing / `MOCK_MODE=false` | set `RESEND_API_KEY` or `ALLOW_DEV_LOGIN=true` temporarily |
-| Forgot password | password unknown | on `/login` choose “Email me a one-time link instead”; the link signs you in without the password |
+| Forgot password | password unknown | on `/login` choose the forgotten-password link; it emails a link to set a new one |
 | Studio 503 on every request | `MOCK_MODE=true` or `ALLOW_DEV_LOGIN=true` in production; missing `STUDIO_API_KEY` / `AUTH_SECRET` / provider keys | Set `MOCK_MODE=false`, `ALLOW_DEV_LOGIN=false`, and configure all required secrets |
 | n8n task runner not running | `N8N_RUNNERS_AUTH_TOKEN` mismatch / `N8N_RUNNERS_MODE` not set | Check token matches on n8n + task runner; restart `n8n-task-runner` |
 | Approve says compliance not passed | flags present | edit copy, save, re-check; never bypass |

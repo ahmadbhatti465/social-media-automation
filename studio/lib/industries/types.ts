@@ -19,6 +19,8 @@ export interface IndustryPack {
   pillars: string[];
   /** Said to the image model when a post has no visual of its own. */
   photoStyle: string;
+  /** An example of a goal, shown as a hint. */
+  goalExample: string;
   labels: { name: string; company: string; license: string; city: string; areas: string; price: string };
   /** Files in prompts/. */
   prompts: { ideas: string; copy: string; score: string; call: string };

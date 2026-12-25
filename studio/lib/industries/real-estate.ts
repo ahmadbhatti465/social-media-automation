@@ -107,6 +107,7 @@ export const realEstate: IndustryPack = {
   appointment: "showing",
   pillars: ["market stats", "neighborhood spotlight", "buyer education", "seller education", "just sold", "personal brand", "faq"],
   photoStyle: "real estate editorial photography, natural light",
+  goalExample: "Get 10 valuation requests from homeowners in the next two weeks",
   labels: { name: "Agent name", company: "Brokerage", license: "License number", city: "Market city", areas: "Neighborhoods", price: "Price band" },
   prompts: { ideas: "content-ideas", copy: "hashtags", score: "lead-score", call: "call-agent" },
   context: (s) => [inUs(s.country)

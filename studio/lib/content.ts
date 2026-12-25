@@ -14,6 +14,7 @@ import { renderSlideshow } from "./render";
 import { mediaUrl, putObject } from "./storage";
 import { tOne, tMany, tSql, sSql } from "./tenant";
 import type { Client, ContentItem, MediaAsset } from "./types";
+import { withVoice } from "./voice/profile";
 
 // Tenant/system query bindings — see lib/leads.ts for the rationale. Shadowed
 // as local one/many/sql inside each function so bodies run under RLS unchanged.
@@ -51,7 +52,7 @@ export async function ideate(
 ): Promise<ContentItem[]> {
   const { one } = bindTenant(client.id);
   await guardLegacySpend(client);
-  const ideas = await ai.generateIdeas(client, count);
+  const ideas = await ai.generateIdeas(await withVoice(client), count);
   const rows: ContentItem[] = [];
   for (const idea of ideas) {
     const row = await one<ContentItem>(
@@ -90,7 +91,7 @@ export async function produce(client: Client, id: string): Promise<ContentItem> 
 
   await guardLegacySpend(client);
 
-  const copy = await ai.writeCopy(client, {
+  const copy = await ai.writeCopy(await withVoice(client), {
     hook: item.hook,
     caption: item.caption,
     pillar: item.pillar,

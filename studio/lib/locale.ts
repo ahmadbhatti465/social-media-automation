@@ -84,6 +84,9 @@ export function guessPlace(acceptLanguage: string | null): { country: string; la
   return { country: "", language: "en" };
 }
 
+/** Written from right to left. */
+export const isRtl = (language: string): boolean => /^(ar|he|fa|ur|dv|ps)\b/.test(language);
+
 /** The instruction that makes a model write for this workspace's customers. */
 export function writeIn(p: { country: string; content_language: string }): string {
   const lang = languageName(p.content_language);

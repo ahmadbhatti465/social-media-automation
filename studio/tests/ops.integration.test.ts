@@ -188,15 +188,14 @@ test("onboarding follows real progress and can be skipped", { skip }, async () =
   const left = async () => (await L.onb.getOnboarding(a.C)).steps.filter((s) => !s.optional && !s.done).map((s) => s.id);
   assert.equal(await L.onb.shouldOnboard(a.user), true, "new signups are guided");
   assert.equal(await L.onb.shouldOnboard({ ...a.user, role: "viewer" }), false);
-  assert.deepEqual(await left(), ["workspace", "agent", "test", "guardrails"]);
+  assert.deepEqual(await left(), ["workspace", "voice", "campaign"]);
   await assert.rejects(L.onb.nameWorkspace(a.C, a.U, { name: "Shop", company: "", city: "", timezone: "Mars/Base" }), /time zone/);
   await L.onb.nameWorkspace(a.C, a.U, { name: " My  Shop ", company: "Co", city: "", timezone: "Europe/Paris" });
   assert.equal((await L.db.one<{ name: string }>(`SELECT name FROM clients WHERE id=$1`, [a.C]))?.name, "My Shop");
-  const agent = await L.agents.createAgent(a.C, a.U, { name: "First", tool_allowlist: ["current_time"] });
-  const { runId } = await L.engine.startRun({ clientId: a.C, agentId: agent, instruction: "hello there", actor: { type: "user", id: a.U }, dryRun: true });
-  assert.deepEqual(await left(), ["test", "guardrails"]);
-  while ((await L.engine.advanceRun(a.C, runId)).kind === "continue");
-  await L.pol.savePolicy(a.C, a.U, null, { max_day_usd: 10 });
+  const { addMemory } = await import("../lib/memory");
+  await addMemory(a.C, "tone", "Short and dry.");
+  assert.deepEqual(await left(), ["campaign"]);
+  await L.tenant.tSql(a.C, `INSERT INTO campaign_goals (client_id, objective) VALUES ($1,'Fill Tuesday lunches')`, [a.C]);
   assert.deepEqual(await left(), []);
   assert.equal(await L.onb.shouldOnboard(a.user), false);
 

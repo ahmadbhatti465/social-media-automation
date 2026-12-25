@@ -1,6 +1,6 @@
 import { hasRole } from "@/lib/rbac";
 import Link from "next/link";
-import { createGoalAction, disconnectAction, saveAutopilotAction } from "@/lib/goal-actions";
+import { disconnectAction, saveAutopilotAction } from "@/lib/goal-actions";
 import { ADAPTERS, PLATFORM_IDS } from "@/lib/platforms";
 import { listConnections } from "@/lib/platforms/connections";
 import { requireUser } from "@/lib/auth";
@@ -8,11 +8,10 @@ import { resolveClient } from "@/lib/queries";
 import { listGoals } from "@/lib/goals/queries";
 import { withTenant } from "@/lib/tenant";
 import { fmtTime, usd, titleCase } from "@/lib/format";
+import { GoalForm } from "./goal-form";
 import { statusBadge } from "./status-badge";
 
 export const dynamic = "force-dynamic";
-
-const PLATFORMS = [["linkedin", "LinkedIn"], ["x", "X"], ["instagram", "Instagram"], ["meta", "Meta / Facebook"]];
 
 export default async function CommandCenter() {
   const user = await requireUser();
@@ -35,24 +34,7 @@ export default async function CommandCenter() {
       <div className="grid grid-2" style={{ alignItems: "start" }}>
         <section className="card">
           <div className="card-head"><h3>Launch a goal</h3></div>
-          <form action={createGoalAction} className="card-pad stack">
-            <textarea className="input" name="objective" rows={3} required minLength={8} placeholder="e.g. Drive 50 demo requests from founders in the next 2 weeks" />
-            <input className="input" name="audience" placeholder="Target audience (e.g. B2B SaaS founders)" />
-            <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
-              {PLATFORMS.map(([v, l]) => (
-                <label key={v} className="tiny"><input type="checkbox" name="platforms" value={v} defaultChecked={v === "linkedin"} /> {l}</label>
-              ))}
-            </div>
-            <div className="row" style={{ gap: 10 }}>
-              <input className="input" type="number" name="days" min={1} max={60} defaultValue={7} aria-label="Timeframe in days" />
-              <input className="input" type="number" name="budget" min={1} max={500} defaultValue={25} aria-label="AI spend cap in USD" />
-            </div>
-            <p className="tiny faint">Timeframe (days) · AI spend cap (USD)</p>
-            <input className="input" name="tone" placeholder="Brand voice (e.g. warm, direct, no jargon)" />
-            <input className="input" name="banned" placeholder="Banned words, comma-separated" />
-            <input className="input" name="kpi" placeholder="Success metric (e.g. 50 link clicks)" />
-            <button className="btn btn-primary" type="submit">Launch agents</button>
-          </form>
+          <div className="card-pad"><GoalForm client={client} /></div>
         </section>
 
         <section className="card">
@@ -69,7 +51,7 @@ export default async function CommandCenter() {
       </div>
 
       <section className="card section-top">
-        <div className="card-head"><h3>Connected accounts</h3><Link href="/command-center/memory">Brand memory →</Link></div>
+        <div className="card-head"><h3>Connected accounts</h3><Link href="/command-center/memory">What it knows about you</Link></div>
         <div className="card-pad stack">
           <div className="table-wrap"><table className="table">
             <tbody>

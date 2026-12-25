@@ -52,6 +52,7 @@ export default async function SettingsPage({
           <Link className="tab" href="/settings/account">Your account</Link>
           <Link className="tab" href="/settings/automation">Automation</Link>
           <Link className="tab" href="/settings/comms">Calls, texts &amp; email</Link>
+          <Link className="tab" href="/settings/form">Enquiry page</Link>
           <Link className="tab" href="/settings/members">Team</Link>
           <Link className="tab" href="/settings/access">API keys &amp; audit log</Link>
           <Link className="tab" href="/settings/webhooks">Webhooks</Link>

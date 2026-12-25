@@ -5,6 +5,7 @@ import { hasRole, type RoleName } from "./rbac";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 
 import {
   clearSessionCookie,
@@ -33,9 +34,10 @@ import { shouldOnboard } from "./onboarding";
 import { pillarsFor, readProfile, type Profile } from "./profile";
 import * as leads from "./leads";
 import * as listings from "./listings";
-import { getLead, resolveClient } from "./queries";
+import { getContent, getLead, resolveClient } from "./queries";
 import { sendWeeklyReport } from "./reports";
 import type { Client } from "./types";
+import { learnFromEdit, learnFromReason } from "./voice/lessons";
 
 function str(fd: FormData, key: string): string {
   return String(fd.get(key) ?? "").trim();
@@ -88,7 +90,9 @@ export async function approveAction(fd: FormData): Promise<void> {
 export async function rejectAction(fd: FormData): Promise<void> {
   const { userId, client } = await ctx(fd, "approver");
   const id = str(fd, "id");
-  await content.reject(client, id, userId, str(fd, "note") || "rejected in Studio");
+  const note = str(fd, "note");
+  await content.reject(client, id, userId, note || "rejected in Studio");
+  if (note) await learnFromReason(client.id, note, id).catch((e) => console.error("[voice] reason not kept:", (e as Error).message));
   revalidatePath("/approvals");
   redirect("/approvals?rejected=1");
 }
@@ -148,6 +152,7 @@ export async function updateContentAction(fd: FormData): Promise<void> {
   });
 
   try {
+    const before = (await getContent(id, client.id))?.caption ?? "";
     await content.updateContent(
       client,
       id,
@@ -160,6 +165,7 @@ export async function updateContentAction(fd: FormData): Promise<void> {
       },
       userId,
     );
+    after(() => learnFromEdit(client.id, before, str(fd, "caption"), id).catch((e) => console.error("[voice] no lesson from edit:", (e as Error).message)));
   } catch (err) {
     errRedirect(`/approvals/${id}`, err);
   }

@@ -301,3 +301,21 @@ details[open] > summary { margin-bottom: 8px; }
 /* icon beside text that may wrap */
 .notice-top { display: flex; align-items: flex-start; gap: 10px; }
 .notice-top > svg { flex: 0 0 auto; margin-top: 3px; }
+
+/* A small set of checkboxes or radio buttons with one question above it. */
+.choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; padding: 0; border: 0; background: none; }
+.choices legend { padding: 0 0 6px; background: none; color: inherit; font-weight: inherit; }
+
+.findings { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.findings li { display: grid; gap: 3px; }
+.findings a { margin-inline-end: 14px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+.memory-entry { padding: 12px 0 0; border-top: 1px solid var(--edge); }
+.memory-entry summary { display: grid; gap: 3px; cursor: pointer; font-size: 14.5px; line-height: 1.55; list-style: none; }
+.memory-entry summary::-webkit-details-marker { display: none; }
+.memory-entry summary:hover > span:first-child { color: var(--accent); }
+.memory-entry form { padding-top: 12px; }
+
+.lead-quote { font-size: 19px; line-height: 1.5; color: var(--ink); }
+
+h2.card-title { font-size: 17px; line-height: 1.35; letter-spacing: -0.01em; }

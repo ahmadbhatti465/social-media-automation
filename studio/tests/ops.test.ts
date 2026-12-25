@@ -42,10 +42,10 @@ test("evaluation checks report each failure and pass when all hold", () => {
 });
 
 test("onboarding is complete when the required steps are, whatever the optional ones say", () => {
-  const f = { named: true, agentId: "a", tested: true, guarded: false, teammates: false, paid: false, dismissed: false };
+  const f = { named: true, voice: true, connected: false, campaign: false, guarded: false, teammates: false, paid: false, dismissed: false };
   assert.equal(onboardingFrom(f).complete, false);
   assert.equal(onboardingFrom(f).remaining, 1);
-  assert.equal(onboardingFrom({ ...f, guarded: true }).complete, true);
+  assert.equal(onboardingFrom({ ...f, campaign: true }).complete, true, "a social account is not needed: a platform can take days to approve one");
 });
 
 test("operator levels", () => {

@@ -21,6 +21,21 @@ curl -X POST "$APP_URL/api/public/v1/agents/$AGENT_ID/runs" \
 Lists use keyset pagination: `?limit=25&cursor=<next_cursor>`. Errors are `{"error":{"code","message"}}`;
 `429` carries `Retry-After` (default 120 requests/min per key, `PUBLIC_API_RATE_PER_MIN`).
 
+## Leads from your own website
+
+When a campaign sends people to your own address, that address arrives with `studio_link=<code>`.
+Keep the code and send it with the lead, and Results shows which post brought it. Call this from
+your server, never from the page, with a key that has the `write` scope:
+
+```bash
+curl -X POST "$APP_URL/api/v1/leads" \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"contact_name":"Sam","email":"sam@example.com","link":"m4yts98"}'
+```
+
+Without the code the visit is still counted, but the lead is not tied to a post.
+The enquiry page Studio gives you does this by itself.
+
 ## Webhooks
 Configure in **Settings → Webhooks** (https only). Events: `run.created`, `run.completed`, `approval.requested`, `approval.decided`, `test.ping`.
 

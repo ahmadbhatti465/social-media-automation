@@ -1,5 +1,6 @@
 import { one } from "../db";
 import { sendEmail } from "../email";
+import { isRtl } from "../locale";
 import { sign, signatureOk } from "../secret";
 import type { Client } from "../types";
 import { emailFooter } from "./messages";
@@ -43,7 +44,7 @@ export async function emailContact(client: Client, to: string, subject: string, 
   const link = `${base()}/unsubscribe?t=${token}`;
   const f = emailFooter(client.content_language);
   const from = [client.name, client.brokerage !== client.name ? client.brokerage : "", client.postal_address.replace(/\s*\n\s*/g, ", ")].filter(Boolean).join(" · ");
-  const rtl = /^(ar|he|fa|ur|dv)$/.test(client.content_language) ? ' dir="rtl"' : "";
+  const rtl = isRtl(client.content_language) ? ' dir="rtl"' : "";
   return sendEmail({
     to, subject,
     text: `${body}\n\n--\n${from}\n${f.why}\n${f.stop}: ${link}`,

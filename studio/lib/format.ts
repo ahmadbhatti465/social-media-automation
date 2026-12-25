@@ -84,7 +84,12 @@ export function truncate(text: string, n: number): string {
   return `${text.slice(0, n - 1).trimEnd()}…`;
 }
 
+/** Names that do not follow the rule. */
+const NAMES: Record<string, string> = { linkedin: "LinkedIn", tiktok: "TikTok", youtube: "YouTube", gbp: "Google Business Profile", dm: "DM" };
+
 export function titleCase(text: string): string {
+  const name = NAMES[text.toLowerCase()];
+  if (name) return name;
   return text.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 

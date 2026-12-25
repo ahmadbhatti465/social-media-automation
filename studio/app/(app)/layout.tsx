@@ -35,6 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/leads", label: "Leads", icon: "leads", section: "Pipeline" },
     { href: "/calls", label: "Calls", icon: "calls", section: "Pipeline" },
     { href: "/calendar", label: "Calendar", icon: "calendar", section: "Pipeline" },
+    { href: "/results", label: "Results", icon: "check", section: "Insights" },
     { href: "/competitors", label: "Competitors", icon: "target", section: "Insights" },
     { href: "/analytics", label: "Analytics", icon: "analytics", section: "Insights" },
     { href: "/settings", label: "Settings", icon: "settings", section: "Workspace" },

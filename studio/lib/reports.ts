@@ -5,6 +5,7 @@ import { packFor, workspaceLabel } from "./industries";
 import { localeFor } from "./locale";
 import { many } from "./db";
 import { weeklyReport } from "./queries";
+import { monthName, monthResults, planPrice, type Month, type MonthResults } from "./results";
 import type { Client, WeeklyReport } from "./types";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -44,6 +45,38 @@ export function weeklyEmailHtml(client: Client, r: WeeklyReport): string {
     Sent by ${APP_NAME} to the owners of ${esc(workspaceLabel(client))}.
   </p>
 </div>`;
+}
+
+const row = (label: string, value: string) =>
+  `<tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>${esc(label)}</b></td><td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${esc(value)}</td></tr>`;
+
+export function monthlyEmailHtml(client: Client, r: MonthResults): string {
+  const url = `${(process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "")}/results?month=${r.month.key}`;
+  return `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:600px;margin:auto;color:#1c1917">
+  <h2 style="margin-bottom:4px">${esc(monthName(r.month, client))}</h2>
+  <p style="color:#78716c;margin-top:0">${esc(client.name)}</p>
+  <table style="width:100%;border-collapse:collapse;margin:20px 0">
+    ${row("Posts published", String(r.published))}
+    ${row("Visits from your links", String(r.visits))}
+    ${row("New leads", String(r.leads))}
+    ${row("Leads that came from a post", String(r.leadsFromPosts))}
+    ${row("Appointments booked", String(r.bookings))}
+    ${row("Your plan now", planPrice(r, client))}
+    ${r.costPerLead ? row("Plan price for each new lead", r.costPerLead) : ""}
+  </table>
+  ${r.best ? `<h3 style="margin-bottom:6px">Your best post</h3><p style="margin-top:0">${esc(r.best.hook)}</p><p style="color:#57534e">${esc(r.best.why)}</p>` : ""}
+  <p><a href="${esc(url)}">See every post</a></p>
+  <p style="color:#a8a29e;font-size:12px;margin-top:28px">Sent by ${APP_NAME} to the owners of ${esc(workspaceLabel(client))}.</p>
+</div>`;
+}
+
+export async function sendMonthlyReport(client: Client, to: string[], month: Month): Promise<MonthResults> {
+  const r = await monthResults(client, month);
+  await sendEmail({
+    to, subject: `${client.name}: results for ${monthName(month, client)}`, html: monthlyEmailHtml(client, r),
+    text: `${r.leads} new leads, ${r.leadsFromPosts} of them from posts. ${r.bookings} appointments. ${r.published} posts published.`,
+  });
+  return r;
 }
 
 /** A workspace's report goes to its own owners. */

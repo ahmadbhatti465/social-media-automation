@@ -30,6 +30,7 @@ export const general: IndustryPack = {
   appointment: "appointment",
   pillars: ["how it works", "customer questions", "behind the scenes", "tips", "customer stories", "offers"],
   photoStyle: "editorial photography of a small business, natural light",
+  goalExample: "Get 20 enquiries about our spring offer in the next two weeks",
   labels: { name: "Business name", company: "Legal or trading name", license: "Registration or license number", city: "City or area", areas: "Areas you serve", price: "Price range" },
   prompts: { ideas: "general-content-ideas", copy: "general-copy", score: "general-lead-score", call: "general-call-agent" },
   context: () => [],
