@@ -16,7 +16,7 @@ import {
   verifyPassword,
 } from "./password";
 import { activeSupportSession, SUPPORT_COOKIE, SUPPORT_MINUTES } from "./platform/support";
-import { sign } from "./secret";
+import { sign, signatureOk } from "./secret";
 import type { SessionUser } from "./types";
 
 const COOKIE = "rea_session";
@@ -31,25 +31,19 @@ const DUMMY_HASH =
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function createSessionToken(userId: string): string {
+/** `epoch` is the user's session_epoch: raising it ends every session made before. */
+export function createSessionToken(userId: string, epoch: number): string {
   const exp = Date.now() + TTL_DAYS * 24 * 60 * 60 * 1000;
-  const payload = `${userId}.${exp}`;
+  const payload = `${userId}.${epoch}.${exp}`;
   return `${payload}.${sign(payload)}`;
 }
 
-export function readSessionToken(token: string): string | null {
+export function readSessionToken(token: string): { userId: string; epoch: number } | null {
   const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  const [userId, exp, sig] = parts;
-  const expected = sign(`${userId}.${exp}`);
-  if (
-    sig.length !== expected.length ||
-    !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))
-  ) {
-    return null;
-  }
-  if (Number(exp) < Date.now()) return null;
-  return userId;
+  if (parts.length !== 4) return null;
+  const [userId, epoch, exp, sig] = parts;
+  if (!signatureOk(`${userId}.${epoch}.${exp}`, sig) || !(Number(exp) >= Date.now())) return null;
+  return { userId, epoch: Number(epoch) };
 }
 
 // ── email verification (audit C4) ───────────────────────────────────────────
@@ -100,12 +94,12 @@ export async function getRealUser(): Promise<SessionUser | null> {
   const store = await cookies();
   const token = store.get(COOKIE)?.value;
   if (!token) return null;
-  const userId = readSessionToken(token);
-  if (!userId) return null;
+  const s = readSessionToken(token);
+  if (!s) return null;
 
   const user = await one<SessionUser>(
-    `SELECT id, email, name, role, client_id FROM users WHERE id = $1`,
-    [userId],
+    `SELECT id, email, name, role, client_id FROM users WHERE id = $1 AND session_epoch = $2`,
+    [s.userId, s.epoch],
   );
   return user;
 }
@@ -145,8 +139,10 @@ export async function requireRole(min: RoleName): Promise<SessionUser> {
 }
 
 export async function setSessionCookie(userId: string): Promise<void> {
+  const user = await one<{ session_epoch: number }>(`SELECT session_epoch FROM users WHERE id = $1`, [userId]);
+  if (!user) return;
   const store = await cookies();
-  store.set(COOKIE, createSessionToken(userId), sessionCookieOptions());
+  store.set(COOKIE, createSessionToken(userId, user.session_epoch), sessionCookieOptions());
   store.delete(SUPPORT_COOKIE);
 }
 
@@ -178,6 +174,7 @@ export type SignupError =
   | "password-match"
   | "company"
   | "profile"
+  | "terms"
   | "exists"
   | "server";
 
@@ -194,6 +191,8 @@ export interface SignupInput {
   confirm: string;
   company?: string;
   profile: Partial<Profile>;
+  /** The version of the terms on the form. Undefined for accounts not made through the sign-up form. */
+  terms?: string;
 }
 
 export function normalizeEmail(email: string): string {
@@ -280,10 +279,10 @@ export async function signUp(input: SignupInput): Promise<AuthResult<SignupError
       // New accounts start unverified in live installs; mock/dev is auto-verified.
       const verifiedAt = process.env.MOCK_MODE === "true" ? new Date() : null;
       const userRow = await db.query<SessionUser>(
-        `INSERT INTO users (client_id, email, name, role, password_hash, email_verified_at)
-         VALUES ($1, $2, $3, 'owner', $4, $5)
+        `INSERT INTO users (client_id, email, name, role, password_hash, email_verified_at, terms_version, terms_accepted_at)
+         VALUES ($1, $2, $3, 'owner', $4, $5, $6, CASE WHEN $6 <> '' THEN now() END)
          RETURNING id, email, name, role, client_id`,
-        [clientId, email, name, passwordHash, verifiedAt],
+        [clientId, email, name, passwordHash, verifiedAt, input.terms ?? ""],
       );
       const created = userRow.rows[0];
       if (!created) throw new Error("user insert returned no row");
@@ -382,9 +381,13 @@ export async function signIn(
   };
 }
 
-// ── one-time sign-in links (fallback for passwordless / legacy accounts) ───
+// ── one-time links: sign-in, and password reset ───────────────────────────
+type LinkPurpose = "login" | "reset";
 
-export async function createLoginToken(email: string): Promise<string | null> {
+/** The table holds only this, so reading it does not let anyone in. */
+const hashToken = (token: string) => crypto.createHash("sha256").update(token).digest("hex");
+
+export async function createLoginToken(email: string, purpose: LinkPurpose = "login"): Promise<string | null> {
   const user = await one<{ id: string }>(
     `SELECT id FROM users WHERE lower(email) = lower($1)`,
     [email.trim()],
@@ -393,22 +396,67 @@ export async function createLoginToken(email: string): Promise<string | null> {
 
   const token = crypto.randomBytes(32).toString("hex");
   await sql(
-    `INSERT INTO login_tokens (user_id, token, expires_at)
-     VALUES ($1, $2, now() + interval '30 minutes')`,
-    [user.id, token],
+    `INSERT INTO login_tokens (user_id, token, purpose, expires_at)
+     VALUES ($1, $2, $3, now() + interval '30 minutes')`,
+    [user.id, hashToken(token), purpose],
   );
   return token;
 }
 
-export async function consumeLoginToken(token: string): Promise<string | null> {
-  const row = await one<{ id: string; user_id: string }>(
-    `UPDATE login_tokens
-        SET used_at = now()
-      WHERE token = $1 AND used_at IS NULL AND expires_at > now()
-      RETURNING id, user_id`,
-    [token],
+/** Uses the link up. Opening it also proves the address, so it counts as verified. */
+export async function consumeLoginToken(token: string, purpose: LinkPurpose = "login"): Promise<string | null> {
+  const row = await one<{ user_id: string }>(
+    `UPDATE login_tokens SET used_at = now()
+      WHERE token = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()
+      RETURNING user_id`,
+    [hashToken(token), purpose],
   );
-  return row?.user_id ?? null;
+  if (!row) return null;
+  await sql(`UPDATE users SET email_verified_at = coalesce(email_verified_at, now()) WHERE id = $1`, [row.user_id]);
+  return row.user_id;
+}
+
+/** Whether a reset link still works, without using it up. */
+export async function resetTokenValid(token: string): Promise<boolean> {
+  return !!(await one(`SELECT 1 FROM login_tokens WHERE token = $1 AND purpose = 'reset' AND used_at IS NULL AND expires_at > now()`, [hashToken(token)]));
+}
+
+// ── passwords and sessions ─────────────────────────────────────────────────
+export type PasswordError = "password" | "password-match" | "current" | "expired";
+
+/** Saves the new password and ends every session and unused link, in case someone else had one. */
+async function setPassword(userId: string, password: string, action: string): Promise<void> {
+  const hash = await hashPassword(password);
+  await sql(`UPDATE users SET password_hash = $2, session_epoch = session_epoch + 1 WHERE id = $1`, [userId, hash]);
+  await sql(`DELETE FROM login_tokens WHERE user_id = $1`, [userId]);
+  const u = await one<{ client_id: string | null }>(`SELECT client_id FROM users WHERE id = $1`, [userId]);
+  await audit({ clientId: u?.client_id ?? null, actor: { type: "user", id: userId }, action });
+}
+
+const passwordProblem = (password: string, confirm: string): PasswordError | null =>
+  !validatePassword(password).ok ? "password" : password !== confirm ? "password-match" : null;
+
+export async function resetPassword(token: string, password: string, confirm: string): Promise<{ userId: string } | { code: PasswordError }> {
+  const code = passwordProblem(password, confirm); // checked first, so a typo does not use up the link
+  if (code) return { code };
+  const userId = await consumeLoginToken(token, "reset");
+  if (!userId) return { code: "expired" };
+  await setPassword(userId, password, "auth.password_reset");
+  return { userId };
+}
+
+export async function changePassword(userId: string, current: string, password: string, confirm: string): Promise<PasswordError | null> {
+  const row = await one<{ password_hash: string | null }>(`SELECT password_hash FROM users WHERE id = $1`, [userId]);
+  if (!row || !(await verifyPassword(current, row.password_hash || DUMMY_HASH)) || !row.password_hash) return "current";
+  const code = passwordProblem(password, confirm);
+  if (code) return code;
+  await setPassword(userId, password, "auth.password_change");
+  return null;
+}
+
+export async function signOutEverywhere(user: SessionUser): Promise<void> {
+  await sql(`UPDATE users SET session_epoch = session_epoch + 1 WHERE id = $1`, [user.id]);
+  await audit({ clientId: user.client_id, actor: { type: "user", id: user.id }, action: "auth.sign_out_everywhere" });
 }
 
 /** Delete expired and already-used login tokens to keep the table small. */

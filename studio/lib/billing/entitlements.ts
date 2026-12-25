@@ -15,6 +15,12 @@ export interface BillingState {
   plan: PlanRow;
   subStatus: string | null;
   cancelAtPeriodEnd: boolean;
+  /** Stops at the included credits: the free plan, and any trial. Nobody should owe money for trying it. */
+  capped: boolean;
+  callsAddon: boolean;
+  /** What the running subscription is billed in; "" without one. */
+  currency: string;
+  hadSubscription: boolean;
   stripeCustomerId: string | null;
   period: Period;
   usedCredits: number;
@@ -31,6 +37,7 @@ export async function loadBillingState(db: PoolClient, clientId: string, now = n
   const sub = (await db.query<{
     plan_code: string; status: string; stripe_customer_id: string | null; current_period_start: Date | null;
     current_period_end: Date | null; cancel_at_period_end: boolean; past_due_since: Date | null;
+    calls_addon: boolean; currency: string; stripe_subscription_id: string | null;
   }>(`SELECT * FROM subscriptions WHERE client_id=$1`, [clientId])).rows[0];
 
   const entitled = !!sub && (ENTITLING_STATUSES as readonly string[]).includes(sub.status);
@@ -43,14 +50,16 @@ export async function loadBillingState(db: PoolClient, clientId: string, now = n
     `SELECT coalesce(sum(credits),0)::float c, coalesce(sum(overage_credits),0)::float o
        FROM billable_events WHERE client_id=$1 AND period_start=$2`, [clientId, period.start])).rows[0];
 
+  const capped = plan.hard_cap || (entitled && sub!.status === "trialing");
   const access = evaluateAccess({
     clientStatus: client?.status ?? "active",
     subStatus: sub?.status ?? null,
     pastDueSince: sub?.past_due_since ?? null,
-    usedCredits: used.c, includedCredits: plan.included_credits, hardCap: plan.hard_cap, now,
+    usedCredits: used.c, includedCredits: plan.included_credits, hardCap: capped, now,
   });
   return {
     plan, subStatus: sub?.status ?? null, cancelAtPeriodEnd: sub?.cancel_at_period_end ?? false,
+    capped, callsAddon: entitled && sub!.calls_addon, currency: entitled ? sub!.currency : "", hadSubscription: !!sub?.stripe_subscription_id,
     stripeCustomerId: sub?.stripe_customer_id ?? null, period,
     usedCredits: used.c, overageCredits: used.o, access,
   };

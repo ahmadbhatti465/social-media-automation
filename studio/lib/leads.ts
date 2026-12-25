@@ -10,7 +10,7 @@ import { packFor } from "./industries";
 import { getLead } from "./queries";
 import { tOne, tMany, tSql, sOne, sMany, sSql } from "./tenant";
 import { atLocalHour, fromLocalInput, localTime } from "./time";
-import { sendSms } from "./comms/accounts";
+import { callsUnavailable, sendSms, textsUnavailable } from "./comms/accounts";
 import { emailContact } from "./comms/email";
 import { assertMayContact, mayContact, optOut, recordConsent, type ConsentInput } from "./comms/gate";
 import { CALL_LANGUAGES, finishText } from "./comms/messages";
@@ -143,6 +143,8 @@ export async function outreach(
 ): Promise<{ channel: string; mode: string; body: string }> {
   const { sql } = bindTenant(client.id);
   await assertMayContact(client, lead, channel); // before anything is written or paid for
+  const why = channel === "sms" ? await textsUnavailable(client.id) : "";
+  if (why) throw new Error(why);
   if (channel === "email" && !client.postal_address?.trim()) throw new Error("Add your business address under Settings > Calls, texts and email first. Marketing email must show it.");
 
   await guardLegacySpend(client);
@@ -213,6 +215,8 @@ export async function startCall(
   now = new Date(),
 ): Promise<{ callId: string; providerCallId: string; mode: string }> {
   const { one, sql } = bindTenant(client.id);
+  const why = await callsUnavailable(client.id);
+  if (why) throw new Error(why);
   await assertMayContact(client, lead, "call", { now });
 
   await guardLegacySpend(client);

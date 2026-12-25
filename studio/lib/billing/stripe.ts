@@ -62,23 +62,43 @@ export function verifyStripeSignature(raw: string, header: string | null, secret
   return sigs.some((s) => s.length === expected.length && crypto.timingSafeEqual(Buffer.from(s), Buffer.from(expected)));
 }
 
-export const priceIdFor = (code: string, dbValue: string | null) =>
-  dbValue || process.env[`STRIPE_PRICE_${code.toUpperCase()}`] || null;
+export interface CheckoutInput {
+  clientId: string; planCode: string; customerId: string | null; email: string; appUrl: string;
+  /** Base plan first, then the metered overage price and any add-on. */
+  prices: { id: string; metered?: boolean }[];
+  /** Only when every price has it; otherwise Stripe refuses the session. */
+  currency?: string;
+  trialDays: number;
+}
 
-export async function createCheckoutSession(i: {
-  clientId: string; planCode: string; priceId: string; customerId: string | null; email: string; appUrl: string;
-}): Promise<string> {
-  const overage = process.env.STRIPE_OVERAGE_PRICE_ID; // metered price bound to the credits meter
-  const s = await stripe<{ url: string }>("/checkout/sessions", {
+/** Pure: the Checkout request. */
+export function checkoutParams(i: CheckoutInput): Record<string, unknown> {
+  const tax = process.env.STRIPE_TAX === "true"; // needs Stripe Tax switched on in the account
+  return {
     mode: "subscription",
     client_reference_id: i.clientId,
     ...(i.customerId ? { customer: i.customerId } : { customer_email: i.email }),
-    line_items: [{ price: i.priceId, quantity: 1 }, ...(overage ? [{ price: overage }] : [])],
-    subscription_data: { metadata: { client_id: i.clientId, plan_code: i.planCode } },
+    line_items: i.prices.map((p) => (p.metered ? { price: p.id } : { price: p.id, quantity: 1 })),
+    ...(i.currency ? { currency: i.currency.toLowerCase() } : {}),
+    subscription_data: {
+      metadata: { client_id: i.clientId, plan_code: i.planCode },
+      ...(i.trialDays > 0 ? { trial_period_days: i.trialDays } : {}),
+    },
+    ...(tax ? {
+      automatic_tax: { enabled: true },
+      tax_id_collection: { enabled: true },
+      billing_address_collection: "required",
+      ...(i.customerId ? { customer_update: { address: "auto", name: "auto" } } : {}),
+    } : {}),
     success_url: `${i.appUrl}/settings/billing?checkout=success`,
     cancel_url: `${i.appUrl}/settings/billing?checkout=cancelled`,
     allow_promotion_codes: true,
-  }, { idempotencyKey: `checkout:${i.clientId}:${i.planCode}:${Math.floor(Date.now() / 60000)}` });
+  };
+}
+
+export async function createCheckoutSession(i: CheckoutInput): Promise<string> {
+  const s = await stripe<{ url: string }>("/checkout/sessions", checkoutParams(i),
+    { idempotencyKey: `checkout:${i.clientId}:${i.prices.map((p) => p.id).join("+")}:${Math.floor(Date.now() / 60000)}` });
   return s.url;
 }
 

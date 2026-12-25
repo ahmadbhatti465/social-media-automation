@@ -25,7 +25,7 @@ export default async function CommsPage() {
       <div className="grid grid-2" style={{ alignItems: "start" }}>
         <div className="stack">
           <section className="card card-pad">
-            <h3 style={{ marginTop: 0 }}>Your phone number</h3>
+            <h3 style={{ marginBottom: 10 }}>Your phone number</h3>
             {phone ? (
               <>
                 <p className="small">Connected: <b className="mono">{phone.number}</b>{phone.handoff ? <>. Callers who want a person go to <span className="mono">{phone.handoff}</span>.</> : ". Callers who want a person are told someone will ring back."}</p>
@@ -34,7 +34,7 @@ export default async function CommsPage() {
                 <p className="small muted">To change the number, the token or the hand-over number, fill this in again.</p>
               </>
             ) : <p className="small muted">Calls and texts come from your own Twilio number, so replies and opt-outs reach only you. Twilio bills you for the line.</p>}
-            <form action={connectPhoneAction} autoComplete="off">
+            <form action={connectPhoneAction} style={{ marginTop: 16 }} autoComplete="off">
               <div className="field"><label className="label" htmlFor="number">Twilio number</label>
                 <input id="number" name="number" className="input" type="tel" placeholder="+1 512 555 0142" defaultValue={phone?.number} required /></div>
               <div className="field"><label className="label" htmlFor="account_sid">Account SID</label>
@@ -49,9 +49,9 @@ export default async function CommsPage() {
             </form>
           </section>
           <section className="card card-pad">
-            <h3 style={{ marginTop: 0 }}>Business address</h3>
+            <h3 style={{ marginBottom: 10 }}>Business address</h3>
             <p className="small muted">Shown at the bottom of every marketing email, next to the unsubscribe link. Emails to leads are not sent without it.</p>
-            <form action={saveAddressAction}>
+            <form action={saveAddressAction} style={{ marginTop: 16 }}>
               <div className="field"><label className="label" htmlFor="postal_address">Postal address</label>
                 <textarea id="postal_address" name="postal_address" className="textarea" rows={3} defaultValue={client.postal_address} required /></div>
               <button className="btn btn-primary" type="submit">Save address</button>
@@ -59,7 +59,7 @@ export default async function CommsPage() {
           </section>
         </div>
         <section className="card card-pad">
-          <h3 style={{ marginTop: 0 }}>Where calls and texts work</h3>
+          <h3 style={{ marginBottom: 10 }}>Where calls and texts work</h3>
           <div className="list small">
             {countryStatus().map((c) => (
               <div className="list-row" key={c.code}>
@@ -68,7 +68,7 @@ export default async function CommsPage() {
               </div>
             ))}
           </div>
-          <p className="small muted">People in any other country cannot be called or texted yet. The country comes from the person&apos;s own number, not from yours.</p>
+          <p className="small muted" style={{ marginTop: 14 }}>People in any other country cannot be called or texted yet. The country comes from the person&apos;s own number, not from yours.</p>
           <hr className="hr" />
           <ul className="small muted" style={{ paddingLeft: 18, lineHeight: 1.8 }}>
             <li>AI calls and texts need written consent, saved on the <Link href="/leads">lead</Link> with the words the person agreed to.</li>

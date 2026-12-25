@@ -73,6 +73,7 @@ export function evaluateAccess(i: AccessInput): Access {
     }
   }
   if (i.hardCap && i.usedCredits >= i.includedCredits) {
+    if (i.subStatus === "trialing") return { canRun: false, code: "credits", reason: `Trial credits used (${Math.round(i.usedCredits)}/${i.includedCredits}). New credits arrive when your paid plan starts.` };
     return { canRun: false, code: "credits", reason: `Included credits used (${Math.round(i.usedCredits)}/${i.includedCredits}). Upgrade to continue.` };
   }
   return { canRun: true, code: "ok", reason: "" };
@@ -80,3 +81,9 @@ export function evaluateAccess(i: AccessInput): Access {
 
 /** Plans whose Stripe subscription is honoured as a paid entitlement. */
 export const ENTITLING_STATUSES = ["trialing", "active", "past_due"] as const;
+
+/** Free days on a first subscription. The card is taken up front, and a trial never runs past its credits. */
+export const trialDays = (): number => {
+  const n = Number(process.env.STRIPE_TRIAL_DAYS || 14);
+  return Number.isInteger(n) && n >= 0 && n <= 90 ? n : 14;
+};

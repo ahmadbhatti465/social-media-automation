@@ -1,5 +1,6 @@
 import { audit } from "../audit";
 import { decryptSecret, encryptSecret } from "../crypto";
+import { hasCallsAddon } from "../billing/subscriptions";
 import { assertConfigured, simulated } from "../providers";
 import { withTenant } from "../tenant";
 import type { Client } from "../types";
@@ -82,6 +83,15 @@ export async function disconnectPhone(clientId: string, userId: string): Promise
   await audit({ clientId, actor: { type: "user", id: userId }, action: "phone.disconnect", target: a.number });
 }
 
+const NO_ADDON = "Calls and texts are an add-on. Turn it on under Settings > Billing & usage.";
+
+/** Why this workspace cannot send texts yet; "" when it can. */
+export async function textsUnavailable(clientId: string): Promise<string> {
+  if (!(await hasCallsAddon(clientId))) return NO_ADDON;
+  const a = await phoneAccount(clientId);
+  return a || simulated(false) ? "" : "Connect your phone number under Settings > Calls, texts and email first.";
+}
+
 export interface SmsResult { sid: string; mode: "mock" | "live" }
 
 /** Sends from the workspace's own number. */
@@ -92,7 +102,8 @@ export async function sendSms(clientId: string, to: string, body: string): Promi
     console.info(`[twilio:mock] -> ${to}: ${body.slice(0, 120)}`);
     return { sid: `mock-sms-${Math.random().toString(36).slice(2, 10)}`, mode: "mock" };
   }
-  if (!a) throw Object.assign(new Error("Connect your phone number under Settings > Calls, texts and email first."), { retryable: false });
+  const why = await textsUnavailable(clientId);
+  if (!a || why) throw Object.assign(new Error(why), { retryable: false });
   const data = await twilio(a.accountSid, a.authToken, "Messages.json", { To: to, From: a.number, Body: body });
   return { sid: data.sid, mode: "live" };
 }
@@ -104,6 +115,7 @@ export const CALLS_ON_SERVER = Boolean(VAPI_KEY) || simulated(false);
 export async function callsUnavailable(clientId: string): Promise<string> {
   if (!CALLS_ON_SERVER) return "Calls are not set up on this server.";
   if (process.env.MOCK_MODE === "true") return "";
+  if (!(await hasCallsAddon(clientId))) return NO_ADDON;
   const a = await phoneAccount(clientId);
   if (!a) return simulated(false) ? "" : "Connect your phone number under Settings > Calls, texts and email first.";
   return a.vapiNumberId || simulated(false) ? "" : "Reconnect your phone number: it is not registered for calls yet.";

@@ -8,6 +8,7 @@
    components  buttons, forms, badges, tables, stats, lists, overlays
    pages       calendar, approvals and listing media
    auth        sign in, sign up, invite
+   site        the public website
 
    Light and dark come from `light-dark()` in tokens.css. A component never
    needs its own dark-mode rule.
@@ -19,3 +20,4 @@
 @import "./styles/components.css";
 @import "./styles/pages.css";
 @import "./styles/auth.css";
+@import "./styles/site.css";

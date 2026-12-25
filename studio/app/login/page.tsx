@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { loginAction, requestLoginLinkAction } from "@/lib/actions";
+import { loginAction, requestLoginLinkAction, requestResetAction } from "@/lib/actions";
 import { getSessionUser } from "@/lib/auth";
 import { APP_NAME } from "@/lib/brand";
 
@@ -32,7 +32,7 @@ export default async function LoginPage({
   if (user) redirect("/");
 
   const sp = await searchParams;
-  const mode = sp.mode === "link" ? "link" : "password";
+  const mode = sp.mode === "link" || sp.mode === "reset" ? sp.mode : "password";
   const error = sp.error ? ERROR_MESSAGES[sp.error] || ERROR_MESSAGES.server : "";
   const emailDefault =
     sp.email || (DEV_MODE ? process.env.DEV_LOGIN_EMAIL || "owner@example.com" : "");
@@ -42,10 +42,12 @@ export default async function LoginPage({
       <div className="card card-pad login-panel animate-in delay-75">
         <div className="login-intro">
           <span className="badge badge-accent">Welcome back</span>
-          <h2 className="login-heading">Sign in</h2>
+          <h2 className="login-heading">{mode === "reset" ? "Reset your password" : "Sign in"}</h2>
           <p className="login-copy">
             {mode === "link"
               ? "Enter your work email and we’ll send a one-time sign-in link."
+              : mode === "reset"
+              ? "Enter your work email and we’ll send a link to choose a new password."
               : "Use the email and password you signed up with."}
           </p>
         </div>
@@ -66,15 +68,13 @@ export default async function LoginPage({
           <div className="notice notice-ok notice-top login-notice" role="status">
             <Icon name="check-circle" size={16} />
             <span>
-              {mode === "link"
-                ? "If that email has an account, the sign-in link is on its way."
-                : "Check your inbox. The sign-in link is on its way."}
+              If that email has an account, the {mode === "reset" ? "reset" : "sign-in"} link is on its way.
             </span>
           </div>
         ) : null}
 
-        {mode === "link" ? (
-          <form action={requestLoginLinkAction} className="login-form">
+        {mode !== "password" ? (
+          <form action={mode === "reset" ? requestResetAction : requestLoginLinkAction} className="login-form">
             <div className="field">
               <label className="label" htmlFor="email">
                 Work email
@@ -93,7 +93,7 @@ export default async function LoginPage({
             </div>
 
             <button className="btn btn-primary btn-block btn-lg" type="submit">
-              Email me a sign-in link
+              {mode === "reset" ? "Email me a reset link" : "Email me a sign-in link"}
               <Icon name="mail" size={16} />
             </button>
 
@@ -125,7 +125,7 @@ export default async function LoginPage({
                 <label className="label" htmlFor="password">
                   Password
                 </label>
-                <Link className="login-inline-link" href="/login?mode=link">
+                <Link className="login-inline-link" href="/login?mode=reset">
                   Forgot password?
                 </Link>
               </div>

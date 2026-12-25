@@ -4,6 +4,7 @@ import test from "node:test";
 
 import { creditsFor, creditsPerUnit, evaluateAccess, overageOf, periodFor, typeOf, type PriceRow } from "../lib/billing/pricing";
 import { encodeForm, verifyStripeSignature } from "../lib/billing/stripe";
+import type { KnownPrice } from "../lib/billing/prices";
 import { mapSubscription } from "../lib/billing/subscriptions";
 
 const book: PriceRow[] = [
@@ -70,7 +71,7 @@ test("stripe form encoding handles nesting and arrays", () => {
 });
 
 test("subscription mapping: price id beats metadata; new-API period location; unknown status safe", () => {
-  const byPrice = new Map([["price_growth", "growth"]]);
+  const byPrice = new Map<string, KnownPrice>([["price_growth", { code: "growth", kind: "base" }], ["price_over", { code: "growth", kind: "overage" }], ["price_calls", { code: "calls", kind: "base" }]]);
   const m = mapSubscription({ id: "sub_1", customer: "cus_1", status: "active", metadata: { client_id: "c1", plan_code: "starter" },
     items: { data: [{ price: { id: "price_growth" }, current_period_start: 1000, current_period_end: 2000 }] } }, byPrice);
   assert.equal(m.planCode, "growth");
@@ -78,4 +79,20 @@ test("subscription mapping: price id beats metadata; new-API period location; un
   assert.equal(m.periodEnd?.getTime(), 2_000_000);
   assert.equal(mapSubscription({ id: "s", customer: "c", status: "weird" }, byPrice).status, "incomplete");
   assert.equal(mapSubscription({ id: "s", customer: "c", status: "incomplete_expired" }, byPrice).status, "canceled");
+});
+
+test("checkout: tax, currency and trial are asked for only when they apply", async () => {
+  const { checkoutParams } = await import("../lib/billing/stripe");
+  const base = { clientId: "c", planCode: "starter", customerId: null, email: "a@x.test", appUrl: "https://x.test", prices: [{ id: "p" }, { id: "o", metered: true }], trialDays: 14 };
+  const plain: any = checkoutParams({ ...base, trialDays: 0 });
+  assert.ok(!("automatic_tax" in plain) && !("currency" in plain) && !("trial_period_days" in plain.subscription_data));
+  assert.deepEqual(plain.line_items, [{ price: "p", quantity: 1 }, { price: "o" }], "a metered price takes no quantity");
+  process.env.STRIPE_TAX = "true";
+  try {
+    const p: any = checkoutParams({ ...base, customerId: "cus_1", currency: "GBP" });
+    assert.equal(p.currency, "gbp");
+    assert.equal(p.subscription_data.trial_period_days, 14);
+    assert.deepEqual([p.automatic_tax.enabled, p.tax_id_collection.enabled, p.customer_update.name], [true, true, "auto"]);
+    assert.ok(!("customer_update" in checkoutParams(base)), "Stripe refuses it without a customer");
+  } finally { delete process.env.STRIPE_TAX; }
 });

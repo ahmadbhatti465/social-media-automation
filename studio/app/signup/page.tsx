@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { signupAction } from "@/lib/actions";
 import { getSessionUser } from "@/lib/auth";
 import { APP_NAME } from "@/lib/brand";
+import { LEGAL_VERSION } from "@/lib/legal";
 import { INDUSTRIES } from "@/lib/industries";
 import { COUNTRIES, guessPlace, LANGUAGES } from "@/lib/locale";
 
@@ -16,6 +17,7 @@ import { Icon } from "../(app)/components/icons";
 export const dynamic = "force-dynamic";
 
 const ERROR_MESSAGES: Record<string, string> = {
+  terms: "Agree to the terms to create an account.",
   name: "Enter your full name (2–80 characters).",
   email: "Enter a valid work email address.",
   password: "Use at least 8 characters, including a letter and a number.",
@@ -183,6 +185,11 @@ export default async function SignupPage({
               required
             />
           </div>
+
+          <label className="small" style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 14 }}>
+            <input type="checkbox" name="terms" value={LEGAL_VERSION} required style={{ marginTop: 4 }} />
+            <span>I agree to the <Link className="login-inline-link" href="/legal/terms" target="_blank">terms</Link> and <Link className="login-inline-link" href="/legal/dpa" target="_blank">data processing agreement</Link>, and have read the <Link className="login-inline-link" href="/legal/privacy" target="_blank">privacy notice</Link>.</span>
+          </label>
 
           <button className="btn btn-primary btn-block btn-lg" type="submit">
             Create account

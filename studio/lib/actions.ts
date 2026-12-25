@@ -9,7 +9,10 @@ import { redirect } from "next/navigation";
 import {
   clearSessionCookie,
   consumeLoginToken,
+  changePassword,
   createLoginToken,
+  resetPassword,
+  signOutEverywhere,
   normalizeEmail,
   requireUser,
   setSessionCookie,
@@ -24,6 +27,8 @@ import { tSql } from "./tenant";
 import { resetScheduleTimes } from "./automation/service";
 import { fromLocalInput, isTimeZone } from "./time";
 import { sendEmail } from "./email";
+import { APP_NAME } from "./brand";
+import { LEGAL_VERSION } from "./legal";
 import { shouldOnboard } from "./onboarding";
 import { pillarsFor, readProfile, type Profile } from "./profile";
 import * as leads from "./leads";
@@ -417,6 +422,7 @@ export async function signupAction(fd: FormData): Promise<void> {
       ...back,
     });
   }
+  if (fd.get("terms") !== LEGAL_VERSION) authRedirect("/signup", { error: "terms", ...back });
 
   const result = await signUp({
     name,
@@ -425,6 +431,7 @@ export async function signupAction(fd: FormData): Promise<void> {
     confirm,
     company,
     profile,
+    terms: LEGAL_VERSION,
   });
 
   if (!result.ok) {
@@ -490,14 +497,7 @@ export async function requestLoginLinkAction(fd: FormData): Promise<void> {
     authRedirect("/login", { mode: "link", sent: "1", email });
   }
 
-  // Dev login is only available outside production. In production every
-  // sign-in link must be delivered through the real email provider.
-  const devMode =
-    process.env.NODE_ENV !== "production" &&
-    (process.env.MOCK_MODE === "true" ||
-      process.env.ALLOW_DEV_LOGIN === "true" ||
-      !process.env.RESEND_API_KEY);
-
+  const devMode = linksShownHere();
   if (devMode) {
     const userId = await consumeLoginToken(token!);
     if (!userId) authRedirect("/login", { mode: "link", error: "expired" });
@@ -510,8 +510,8 @@ export async function requestLoginLinkAction(fd: FormData): Promise<void> {
   try {
     await sendEmail({
       to: email,
-      subject: "Your Studio sign-in link",
-      html: `<p><a href="${url}">Sign in to Studio</a></p><p>This link expires in 30 minutes.</p>`,
+      subject: `Your ${APP_NAME} sign-in link`,
+      html: `<p><a href="${url}">Sign in to ${APP_NAME}</a></p><p>This link expires in 30 minutes.</p>`,
       text: `Sign in: ${url}`,
     });
   } catch (err) {
@@ -519,4 +519,59 @@ export async function requestLoginLinkAction(fd: FormData): Promise<void> {
     authRedirect("/login", { mode: "link", error: "delivery", email });
   }
   authRedirect("/login", { mode: "link", sent: "1", email });
+}
+
+/** Outside production there may be no email, so a link is followed at once. In production it is always emailed. */
+const linksShownHere = () =>
+  process.env.NODE_ENV !== "production" &&
+  (process.env.MOCK_MODE === "true" || process.env.ALLOW_DEV_LOGIN === "true" || !process.env.RESEND_API_KEY);
+
+export async function requestResetAction(fd: FormData): Promise<void> {
+  const email = normalizeEmail(str(fd, "email"));
+  if (!email) authRedirect("/login", { mode: "reset", error: "email" });
+  const perIp = await rateLimit(`reset:ip:${await clientIp()}`, 10, 15 * 60 * 1000);
+  const perEmail = await rateLimit(`reset:email:${email}`, 5, 15 * 60 * 1000);
+  if (!perIp.ok || !perEmail.ok) authRedirect("/login", { mode: "reset", error: "rate", email });
+
+  const token = await createLoginToken(email, "reset");
+  if (token && linksShownHere()) redirect(`/reset?token=${token}`);
+  if (token) {
+    const url = `${(process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "")}/reset?token=${token}`;
+    try {
+      await sendEmail({
+        to: email,
+        subject: `Choose a new ${APP_NAME} password`,
+        html: `<p>Someone asked to reset the password for this address. If it was you:</p><p><a href="${url}">Choose a new password</a></p><p>The link works once and expires in 30 minutes. If it was not you, ignore this email: nothing has changed.</p>`,
+        text: `Choose a new password: ${url}\nThe link works once and expires in 30 minutes. If you did not ask for this, ignore this email.`,
+      });
+    } catch (err) {
+      console.error("[auth] reset email failed", err); // not shown: it would reveal that the account exists
+    }
+  }
+  authRedirect("/login", { mode: "reset", sent: "1", email });
+}
+
+export async function resetPasswordAction(fd: FormData): Promise<void> {
+  const token = str(fd, "token");
+  const rl = await rateLimit(`reset:use:${await clientIp()}`, 20, 15 * 60 * 1000);
+  if (!rl.ok) redirect(`/reset?token=${encodeURIComponent(token)}&error=rate`);
+  const r = await resetPassword(token, String(fd.get("password") ?? ""), String(fd.get("confirm") ?? ""));
+  if ("code" in r) redirect(`/reset?token=${encodeURIComponent(token)}&error=${r.code}`);
+  await setSessionCookie(r.userId);
+  redirect("/");
+}
+
+export async function changePasswordAction(fd: FormData): Promise<void> {
+  const user = await requireUser();
+  const rl = await rateLimit(`password:${user.id}`, 10, 15 * 60 * 1000);
+  const problem = rl.ok ? await changePassword(user.id, String(fd.get("current") ?? ""), String(fd.get("password") ?? ""), String(fd.get("confirm") ?? "")) : "rate";
+  if (problem) redirect(`/settings/account?problem=${problem}`);
+  await setSessionCookie(user.id); // every session ended, this one included: start it again
+  redirect("/settings/account?done=password");
+}
+
+export async function signOutEverywhereAction(): Promise<void> {
+  await signOutEverywhere(await requireUser());
+  await clearSessionCookie();
+  redirect("/login");
 }

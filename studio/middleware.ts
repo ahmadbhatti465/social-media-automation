@@ -5,6 +5,8 @@ import { validateEnv } from "@/lib/env";
 
 /** Same value as SUPPORT_COOKIE in lib/platform/support.ts, which needs Node and can't be imported here. */
 const SUPPORT_COOKIE = "rea_support";
+/** Same value as COOKIE in lib/auth.ts. */
+const SESSION_COOKIE = "rea_session";
 
 /**
  * Validate production environment on the first request. Fails fast in
@@ -35,6 +37,9 @@ export function middleware(request: NextRequest) {
   if (request.cookies.has(SUPPORT_COOKIE) && !["GET", "HEAD", "OPTIONS"].includes(request.method) && request.nextUrl.pathname !== "/api/support/end") {
     return NextResponse.json({ error: "This is a read-only support session. End it to make changes." }, { status: 403 });
   }
+
+  // Visitors who are not signed in see the website at "/"; everyone else sees their dashboard.
+  if (request.nextUrl.pathname === "/" && !request.cookies.has(SESSION_COOKIE)) return NextResponse.rewrite(new URL("/welcome", request.url));
 
   return NextResponse.next();
 }

@@ -29,7 +29,7 @@ export async function recordBillable(i: BillableInput): Promise<boolean> {
     const state = await loadBillingState(db, i.clientId);
     const book = (await db.query<PriceRow>(`SELECT plan, event_kind, credits_per_unit::float FROM price_book`)).rows;
     const credits = creditsFor(i.kind, i.quantity, state.plan.code, book);
-    const overage = state.plan.hard_cap ? 0 : overageOf(state.usedCredits, credits, state.plan.included_credits);
+    const overage = state.capped ? 0 : overageOf(state.usedCredits, credits, state.plan.included_credits);
     await db.query(
       `INSERT INTO billable_events (client_id, type, event_kind, ref, quantity, credits, overage_credits, plan_code, period_start, idempotency_key)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,

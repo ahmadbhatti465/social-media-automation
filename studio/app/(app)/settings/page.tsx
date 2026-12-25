@@ -45,9 +45,11 @@ export default async function SettingsPage({
         </div>
       </div>
 
+      {can(user.role, "manage_members") ? null : <p className="small"><Link className="login-inline-link" href="/settings/account">Your account and password</Link></p>}
       {can(user.role, "manage_members") ? (
         <nav className="tabs animate-in delay-75" aria-label="Settings">
           <span className="tab active" aria-current="page">General</span>
+          <Link className="tab" href="/settings/account">Your account</Link>
           <Link className="tab" href="/settings/automation">Automation</Link>
           <Link className="tab" href="/settings/comms">Calls, texts &amp; email</Link>
           <Link className="tab" href="/settings/members">Team</Link>

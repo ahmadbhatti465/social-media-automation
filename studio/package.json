@@ -11,6 +11,7 @@
     "db:migrate": "node scripts/migrate.mjs",
     "platform:admin": "node scripts/platform-admin.mjs",
     "db:reset:clean": "node scripts/db-reset.mjs --no-demo",
+    "stripe:setup": "tsx scripts/stripe-setup.ts",
     "worker": "tsx worker/index.ts",
     "test": "tsx --test tests/",
     "test:e2e": "tsx --test tests/e2e/"
