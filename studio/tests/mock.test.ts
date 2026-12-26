@@ -91,3 +91,8 @@ test("listing copy carries price and address in the listing's own units", () => 
   assert.match(copy.caption, /2,450 sq ft/);
   assert.ok(copy.hashtags.length >= 3);
 });
+
+test("listing copy leaves the size out when it was not given", () => {
+  const copy = mock.listingCopy(client, { address: "88 Maple Ridge Dr", price: 629000, currency: "USD", beds: 4, baths: 2.5, size: 0, size_unit: "sqft" });
+  for (const text of [copy.caption, copy.gbp_post, copy.marketplace]) assert.doesNotMatch(text, /sq ft|, \.|\. \./);
+});

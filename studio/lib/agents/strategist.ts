@@ -3,6 +3,7 @@ import { packFor } from "../industries";
 import type { Subject } from "../industries/types";
 import { completeJson } from "../llm";
 import { writeIn } from "../locale";
+import { samplePlan } from "./samples";
 
 export const BlueprintSchema = z.object({
   summary: z.string(),
@@ -25,15 +26,6 @@ export async function planCampaign(g: GoalBrief, who: Subject & { content_langua
     data: g,
     schema: BlueprintSchema,
     maxTokens: 3000,
-    mock: () => ({
-      summary: `Awareness-to-action sequence for: ${g.objective}`,
-      posts: g.platforms.flatMap((platform, pi) =>
-        [0, 1].map((n) => ({
-          platform, hook: n === 0 ? `Why ${g.objective.slice(0, 40)} matters now` : `A simple way to start: ${g.objective.slice(0, 30)}`,
-          angle: n === 0 ? "problem-aware story" : "practical how-to",
-          format: n === 0 ? "text" : "list", dayOffset: Math.min(g.days, n * 2 + pi), hour: 9 + pi, rationale: n === 0 ? "Open with a relatable problem to earn attention" : "Follow with actionable value to drive clicks",
-        })),
-      ),
-    }),
+    mock: () => samplePlan(who.industry, g.platforms, g.days),
   });
 }

@@ -21,7 +21,7 @@ const reply = (content: unknown[], stop = "end_turn", searches = 1) => () => ({ 
 const results = (...urls: string[]) => ({ type: "web_search_tool_result", tool_use_id: "s", content: urls.map((url) => ({ type: "web_search_result", url, title: `T ${url}`, encrypted_content: "e", page_age: null })) });
 const answer = (topics: unknown[]) => ({ type: "text", text: JSON.stringify({ topics }) });
 const bad = (message: string) => () => ({ status: 400, body: { type: "error", error: { type: "invalid_request_error", message } } });
-const clinic = { country: "AE", timezone: "Asia/Dubai", content_language: "ar" };
+const clinic = { country: "AE", timezone: "Asia/Dubai", content_language: "ar", industry: "general" };
 const ask = { topic: "Teeth whitening", platforms: ["instagram"] };
 
 test("live research", async (t) => {

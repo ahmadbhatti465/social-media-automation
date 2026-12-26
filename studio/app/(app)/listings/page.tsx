@@ -74,14 +74,14 @@ function ListingCard({ listing, client }: { listing: any; client: Client }) {
           <div style={{ minWidth: 0 }}>
             <h3 className="hook">{listing.address}</h3>
             <div className="small muted">
-              {listing.city || "—"} · listed {fmtDate(listing.list_date, client)}
+              {listing.city || "—"} · listed {fmtDate(listing.list_date, { country: client.country })}
             </div>
           </div>
           <b className="price">{money(listing.price, { country: client.country, currency: listing.currency })}</b>
         </div>
         <div className="foot">
           <span className="small muted">
-            {listing.beds} bd · {listing.baths} ba · {area(listing.sqft, listing.area_unit, client)}
+            {listing.beds} bd · {listing.baths} ba{Number(listing.sqft) ? ` · ${area(listing.sqft, listing.area_unit, client)}` : ""}
           </span>
           <Link className="btn btn-sm" href={`/listings/${listing.id}`} aria-label={`Open ${listing.address}`}>
             Open

@@ -225,7 +225,7 @@ export async function writeListingCopy(
     const system = (await prompt("listing-copy")) || FALLBACK_IDEAS;
     return await json<ReturnType<typeof mock.listingCopy>>(
       system,
-      `${brandContext(c)}\n\nProperty: ${JSON.stringify(p)}\n\nReturn {"caption":"...","hashtags":["#..."],"email_subject":"...","gbp_post":"...","marketplace":"..."}. End the caption with the "Required on every post" line.`,
+      `${brandContext(c)}\n\nProperty: ${JSON.stringify({ ...p, size: p.size || undefined })}\n\nReturn {"caption":"...","hashtags":["#..."],"email_subject":"...","gbp_post":"...","marketplace":"..."}. End the caption with the "Required on every post" line.`,
       0.6,
     );
   } catch (err) {

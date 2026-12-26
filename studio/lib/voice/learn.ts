@@ -61,9 +61,9 @@ export async function learnVoice(client: Client, userId: string | null, i: { web
     ...samples.map((text) => ({ kind: "sample" as const, text, source: "pasted" })),
     ...list(value.products, 8, 400).map((text) => ({ kind: "product" as const, text, source: "website" })),
     // Part of the tone, not of the banned words: those block a post, and only a person should decide that.
-    ...list([[value.tone, value.avoid.length ? `Would not say: ${list(value.avoid, 5, 60).join(", ")}.` : ""].filter(Boolean).join(" ")], 1, 1200).map((text) => ({ kind: "tone" as const, text, source: "website" })),
+    ...list([[value.tone, value.avoid.length ? `Would not say: ${list(value.avoid, 5, 60).join(", ")}.` : ""].filter(Boolean).join(" ")], 1, 1200).map((text) => ({ kind: "tone" as const, text, source: site ? "website" : "posts" })),
   ];
-  await tSql(client.id, `DELETE FROM brand_memory WHERE client_id=$1 AND metadata->>'source'='website'`, [client.id]);
+  await tSql(client.id, `DELETE FROM brand_memory WHERE client_id=$1 AND metadata->>'source' IN ('website','posts')`, [client.id]);
   const have = new Set((await tMany<{ k: string }>(client.id, `SELECT kind || ':' || text AS k FROM brand_memory WHERE client_id=$1`, [client.id])).map((r) => r.k));
   let learned = 0;
   for (const e of entries) {

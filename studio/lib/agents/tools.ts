@@ -8,6 +8,7 @@ import { createPost, POSTIZ_MOCK } from "../postiz";
 import { getWorkspace } from "../queries";
 import { withTenant } from "../tenant";
 import { researchTopics } from "./research";
+import { samplePost } from "./samples";
 import { gate, type RiskTier, type WorkspacePolicy } from "./risk";
 import { logStep, timed, type Role } from "./steps";
 import { clip, limitFor } from "./platforms";
@@ -65,11 +66,10 @@ export const TOOLS = {
         instruction: `Write the post. Return {"body":string,"hashtags":string[],"mediaPrompt":string}. Fix every item in revisionNotes if present.`,
         data: { ...i, brief: undefined, reserve: undefined },
         schema: z.object({ body: z.string(), hashtags: z.array(z.string()).default([]), mediaPrompt: z.string().default("") }),
-        mock: () => ({
-          body: clip(i.platform, `${i.hook}\n\n${i.angle}. ${i.objective}.`, max - 20),
-          hashtags: ["#growth", "#brand"],
-          mediaPrompt: `Clean brand-consistent visual for: ${i.hook}`,
-        }),
+        mock: () => {
+          const s = samplePost(i.hook); // a plan made before the samples existed has other hooks
+          return { body: clip(i.platform, s?.body ?? `${i.hook}\n\n${i.objective}`, max - 40), hashtags: s?.hashtags ?? [], mediaPrompt: s?.mediaPrompt ?? i.hook };
+        },
       });
       return { output: { body: clip(i.platform, value.body, max), hashtags: value.hashtags ?? [], mediaPrompt: value.mediaPrompt ?? "" }, usage };
     },

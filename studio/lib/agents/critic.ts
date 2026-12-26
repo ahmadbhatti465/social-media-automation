@@ -61,7 +61,7 @@ export async function critique(i: CriticInput): Promise<CriticResult & { usage?:
       instruction: `Review this ${i.platform} post against the tone "${i.tone ?? "on-brand, professional"}". ${compare ? 'Then score from 0 to 100 how closely the post sounds like this business, comparing it with "voice": 90 or more only if they could have written it themselves, below 65 if a customer would notice someone else wrote it. The score is separate from "passed": an off-voice post can still pass. "voice_note" is one short sentence in English on what would bring it closer. ' : ""}Return {"passed": boolean, "issues": string[]${compare ? ', "voice": number, "voice_note": string' : ""}}.`,
       data: { post: i.text, ...(compare ? { voice: i.voice } : {}) },
       schema: ReviewSchema,
-      mock: () => ({ passed: true, issues: [], voice: 84, voice_note: "Simulated score." }),
+      mock: () => ({ passed: true, issues: [], voice: 84, voice_note: "Sample score, demo mode." }),
       maxTokens: 400,
     });
     return { passed: value.passed, issues: value.issues, voice: compare && value.voice !== null ? Math.round(value.voice) : null, voiceNote: compare ? value.voice_note.slice(0, 300) : "", usage };

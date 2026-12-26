@@ -47,8 +47,9 @@ export default async function ListingDetailPage({
             <span className="badge">{listing.city}</span>
             <span className="badge">{money(listing.price, { country: client.country, currency: listing.currency })}</span>
             <span className="badge">{listing.beds} bd · {listing.baths} ba</span>
-            <span className="badge">{area(listing.sqft, listing.area_unit, client)}</span>
-            <span className="badge">listed {fmtDate(listing.list_date, client)}</span>
+            {Number(listing.sqft) ? <span className="badge">{area(listing.sqft, listing.area_unit, client)}</span> : null}
+            {/* A calendar day, not a moment: the customer's time zone would show the day before. */}
+            <span className="badge">listed {fmtDate(listing.list_date, { country: client.country })}</span>
           </p>
         </div>
         <div className="actions">

@@ -19,7 +19,7 @@ const KINDS: Record<MemoryKind, { title: string; hint: string }> = {
   top_post: { title: "Posts that worked", hint: "Your best post of each campaign is added here by itself." },
   visual_token: { title: "How pictures should look", hint: "Colours, mood, what to show." },
 };
-const FROM: Record<string, string> = { website: "from your website", pasted: "you pasted it", edit: "from an edit", rejection: "from a rejection", you: "corrected by you" };
+const FROM: Record<string, string> = { website: "from your website", posts: "from your posts", pasted: "you pasted it", edit: "from an edit", rejection: "from a rejection", you: "corrected by you" };
 
 export default async function MemoryPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const user = await requireUser();

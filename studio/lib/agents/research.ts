@@ -3,6 +3,7 @@ import { z } from "zod";
 import { completeJson, LLM_MOCK, searchJson, type Found, type LlmUsage } from "../llm";
 import { countryName, languageName } from "../locale";
 import type { Client } from "../types";
+import { sampleTopics } from "./samples";
 
 export interface Topic { title: string; why: string; sources: Found[] }
 /** `web`: found by searching just now, each topic with its pages. `model_knowledge`: search was not available. */
@@ -17,7 +18,7 @@ export function withSources(topics: z.infer<typeof Searched>["topics"], found: F
   return topics.map((t) => ({ title: t.title, why: t.why, sources: [...new Set(t.urls)].flatMap((u) => byUrl.get(u) ?? []).slice(0, 3) })).filter((t) => t.sources.length);
 }
 
-export async function researchTopics(client: Pick<Client, "country" | "timezone" | "content_language">, i: { topic: string; platforms: string[] }): Promise<{ output: Research; usage: LlmUsage }> {
+export async function researchTopics(client: Pick<Client, "country" | "timezone" | "content_language" | "industry">, i: { topic: string; platforms: string[] }): Promise<{ output: Research; usage: LlmUsage }> {
   const searched_at = new Date().toISOString();
   const spent: LlmUsage = { tokensIn: 0, tokensOut: 0, costUsd: 0 };
   let note = "";
@@ -42,13 +43,7 @@ export async function researchTopics(client: Pick<Client, "country" | "timezone"
     system: "You are a social media trend researcher. Be specific and avoid invented statistics. You cannot see the news: suggest angles that hold at any time, and never claim that something is happening now.",
     instruction: `List 5 content angles for the topic and platforms. Return {"topics":[{"title":string,"why":string}]}.`,
     data: i, schema: Plain,
-    mock: () => ({
-      topics: [
-        { title: `${i.topic}: myth vs reality`, why: "Myth-busting formats drive saves and shares" },
-        { title: `Behind the scenes of ${i.topic}`, why: "Authenticity performs on LinkedIn and Instagram" },
-        { title: `3 quick wins for ${i.topic}`, why: "Listicles are easy to skim" },
-      ],
-    }),
+    mock: () => ({ topics: sampleTopics(client.industry) }),
   });
   add(spent, usage);
   return { output: { source: "model_knowledge", note, topics: value.topics.map((t) => ({ ...t, sources: [] })), searched_at }, usage: spent };

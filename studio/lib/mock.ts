@@ -1,5 +1,5 @@
 import { packFor } from "./industries";
-import { money, num } from "./format";
+import { area, money } from "./format";
 import type { Client, Lead } from "./types";
 
 export interface Idea {
@@ -120,24 +120,27 @@ export function copy(c: Client, idea: { hook: string; caption: string; pillar: s
   };
 }
 
+/** A drawing that stands in for a generated photo. The label says so, since people may show a demo to others. */
 export function image(promptText: string): Buffer {
-  const words = promptText.split(/\s+/).slice(0, 10).join(" ");
-  const line = escapeXml(words);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
+  const home = /\b(home|house|homes|porch|kitchen|living room|real estate|listing|keys)\b/i.test(promptText);
+  const building = home
+    ? `<path d="M250 760 540 520 830 760Z" fill="#2f2a63"/><path d="M300 750h480v330H300Z" fill="#f4f1ff"/><path d="M690 560h56v110l-56-46Z" fill="#2f2a63"/>
+  <path d="M500 880h90v200h-90Z" fill="#6d4be8"/><circle cx="574" cy="985" r="6" fill="#ffe3b0"/><path d="M350 820h100v110H350ZM640 820h100v110H640Z" fill="#ffd48a"/><path d="M400 820v110M350 875h100M690 820v110M640 875h100" stroke="#f4f1ff" stroke-width="7"/>`
+    : `<path d="M270 640h540v440H270Z" fill="#f4f1ff"/><path d="M240 640h600l-36 120H276Z" fill="#5048e5"/><path d="M340 640h100l-12 120h-94ZM540 640h100l12 120H540Z" fill="#8f86ff"/>
+  <path d="M320 810h280v170H320Z" fill="#ffd48a"/><path d="M650 810h110v270H650Z" fill="#6d4be8"/><circle cx="742" cy="950" r="7" fill="#ffe3b0"/>`;
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1c1917"/>
-      <stop offset="55%" stop-color="#292524"/>
-      <stop offset="100%" stop-color="#44403c"/>
-    </linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b2f8f"/><stop offset=".55" stop-color="#a16bd6"/><stop offset="1" stop-color="#ffb58a"/></linearGradient>
   </defs>
-  <rect width="1080" height="1350" fill="url(#g)"/>
-  <circle cx="860" cy="220" r="260" fill="#f59e0b" opacity="0.14"/>
-  <circle cx="180" cy="1120" r="300" fill="#0ea5e9" opacity="0.12"/>
-  <text x="80" y="640" fill="#fafaf9" font-family="DejaVu Sans, Arial, sans-serif" font-size="64" font-weight="700">${line}</text>
-  <text x="80" y="730" fill="#a8a29e" font-family="DejaVu Sans, Arial, sans-serif" font-size="34">MOCK PREVIEW · replace with OPENAI_API_KEY</text>
-</svg>`;
-  return Buffer.from(svg, "utf8");
+  <rect width="1080" height="1350" fill="url(#sky)"/>
+  <circle cx="800" cy="330" r="86" fill="#ffe9c7" opacity=".9"/>
+  <path d="M0 900Q270 780 560 880T1080 830V1350H0Z" fill="#4a3a8c" opacity=".45"/>
+  ${building}
+  <path d="M0 1070Q300 1030 540 1078T1080 1060V1350H0Z" fill="#2c3f5e"/>
+  <path d="M500 1080h90l70 270H410Z" fill="#c9bfe8" opacity=".55"/>
+  <circle cx="190" cy="930" r="92" fill="#35557a"/><path d="M180 930h20v160h-20Z" fill="#27304f"/><circle cx="915" cy="960" r="74" fill="#35557a"/><path d="M906 960h18v120h-18Z" fill="#27304f"/>
+  <text x="540" y="1296" text-anchor="middle" fill="#ffffff" opacity=".8" font-family="DejaVu Sans, Arial, sans-serif" font-size="28">Sample image</text>
+</svg>`, "utf8");
 }
 
 export function scoreLead(lead: Lead): { score: number; reasons: string[] } {
@@ -177,16 +180,12 @@ export function outreach(lead: Lead, channel: string, c: Client) {
 
 export function listingCopy(c: Client, p: { address: string; price: number; currency: string; beds: number; baths: number; size: number; size_unit: "sqft" | "sqm" }) {
   const price = money(p.price, { country: c.country, currency: p.currency });
-  const size = `${num(p.size, c)} ${p.size_unit === "sqm" ? "m²" : "sq ft"}`;
+  const size = p.size ? area(p.size, p.size_unit, c) : ""; // the size is optional on the form
   return {
-    caption: `Just listed: ${p.address}\n\n${p.beds} bedrooms, ${p.baths} baths, and ${size}. Listed at ${price}.\n\nPrivate viewings this weekend. Comment TOUR or tap the link in bio.`,
+    caption: `Just listed: ${p.address}\n\n${p.beds} bedrooms, ${p.baths} baths${size && `, and ${size}`}. Listed at ${price}.\n\nPrivate viewings this weekend. Comment TOUR or tap the link in bio.`,
     hashtags: ["#JustListed", `#${city(c).replace(/[^\p{L}\p{N}]+/gu, "")}RealEstate`, "#HouseHunting", "#NewListing"],
     email_subject: `Just listed: ${p.address}`,
-    gbp_post: `New listing at ${p.address}. ${p.beds} bed, ${p.baths} bath, ${size}. Book a private viewing this week.`,
-    marketplace: `${p.beds} bed / ${p.baths} bath home at ${p.address}. ${size}. ${price}. Message for viewing times.`,
+    gbp_post: `New listing at ${p.address}. ${p.beds} bed, ${p.baths} bath${size && `, ${size}`}. Book a private viewing this week.`,
+    marketplace: `${p.beds} bed / ${p.baths} bath home at ${p.address}. ${size && `${size}. `}${price}. Message for viewing times.`,
   };
-}
-
-function escapeXml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }

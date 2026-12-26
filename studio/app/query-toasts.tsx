@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
 import { showToast } from "./toast-store";
 
@@ -107,7 +107,6 @@ function getParam(sp: ReturnType<typeof useSearchParams>, key: string): string |
 }
 
 export default function QueryToasts() {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -139,12 +138,17 @@ export default function QueryToasts() {
     }
     if (changed) {
       const href = pathname + (next.toString() ? `?${next.toString()}` : "");
-      router.replace(href, { scroll: false });
+      // Only the address changes, and only once the page itself has arrived. Touching the
+      // router while the redirect that brought us here is still loading can leave it blank.
+      const timer = setInterval(() => {
+        if (!document.querySelector(".content > *")) return;
+        clearInterval(timer);
+        window.history.replaceState(null, "", href);
+      }, 200);
+      return () => clearInterval(timer);
     }
-  }, [searchParams, pathname, router]);
+  }, [searchParams, pathname]);
 
-  useEffect(() => {
-    handle();
-  }, [handle]);
+  useEffect(() => handle(), [handle]);
   return null;
 }
