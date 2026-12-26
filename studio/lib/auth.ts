@@ -17,9 +17,13 @@ import {
 } from "./password";
 import { activeSupportSession, SUPPORT_COOKIE, SUPPORT_MINUTES } from "./platform/support";
 import { sign, signatureOk } from "./secret";
+import { tOne } from "./tenant";
 import type { SessionUser } from "./types";
+import { insertWorkspace, roleIn } from "./workspaces";
 
 const COOKIE = "rea_session";
+/** Which of their workspaces a person is working in. Scripts can read it, so an old tab can tell that it is out of date. */
+export const WORKSPACE_COOKIE = "rea_workspace";
 const TTL_DAYS = 7;
 
 /**
@@ -82,11 +86,8 @@ export async function verifyEmail(token: string): Promise<string | null> {
  */
 export async function isWorkspaceVerified(clientId: string): Promise<boolean> {
   if (process.env.MOCK_MODE === "true") return true;
-  const row = await one<{ one: number }>(
-    `SELECT 1 AS one FROM users WHERE client_id = $1 AND email_verified_at IS NOT NULL LIMIT 1`,
-    [clientId],
-  );
-  return !!row;
+  return !!(await tOne(clientId,
+    `SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.client_id = $1 AND u.email_verified_at IS NOT NULL LIMIT 1`, [clientId]));
 }
 
 /** The person who signed in, ignoring any support session. */
@@ -104,14 +105,38 @@ export async function getRealUser(): Promise<SessionUser | null> {
   return user;
 }
 
+export const workspaceValue = (userId: string, clientId: string) => `${clientId}.${sign(`workspace.${userId}.${clientId}`)}`;
+
+/**
+ * The person, in the workspace they chose. The cookie only remembers the choice: access
+ * is looked up every time, so somebody who was removed is out on their next click.
+ */
+export async function inWorkspace(user: SessionUser, cookie: string | undefined): Promise<SessionUser> {
+  const id = cookie?.split(".")[0] ?? "";
+  if (!cookie || id === user.client_id) return user;
+  const want = workspaceValue(user.id, id);
+  if (cookie.length !== want.length || !crypto.timingSafeEqual(Buffer.from(cookie), Buffer.from(want))) return user;
+  const role = await roleIn(user.id, id);
+  return role ? { ...user, client_id: id, role: role as SessionUser["role"] } : user;
+}
+
+/** Opens another of the person's workspaces. False when they have no access to it. */
+export async function openWorkspace(userId: string, clientId: string): Promise<boolean> {
+  if (!(await roleIn(userId, clientId))) return false;
+  (await cookies()).set(WORKSPACE_COOKIE, workspaceValue(userId, clientId), { ...sessionCookieOptions(), httpOnly: false });
+  return true;
+}
+
 /**
  * Who the app should act as. During a support session a platform operator sees
  * the customer's workspace as a viewer; middleware.ts also refuses all writes.
  */
 export async function getSessionUser(): Promise<SessionUser | null> {
-  const user = await getRealUser();
-  if (!user) return null;
-  const token = (await cookies()).get(SUPPORT_COOKIE)?.value;
+  const real = await getRealUser();
+  if (!real) return null;
+  const store = await cookies();
+  const user = await inWorkspace(real, store.get(WORKSPACE_COOKIE)?.value);
+  const token = store.get(SUPPORT_COOKIE)?.value;
   if (!token) return user;
   const s = await activeSupportSession(token, user.id);
   // The cookie outlived its session: writes stay blocked until it is cleared, so say so.
@@ -162,6 +187,7 @@ export function sessionCookieOptions() {
 export async function clearSessionCookie(): Promise<void> {
   const store = await cookies();
   store.delete(COOKIE);
+  store.delete(WORKSPACE_COOKIE);
   store.delete(SUPPORT_COOKIE);
 }
 
@@ -201,17 +227,6 @@ export function normalizeEmail(email: string): string {
 
 export function isValidEmail(email: string): boolean {
   return email.length <= 254 && EMAIL_RE.test(email);
-}
-
-function slugify(value: string): string {
-  const slug = value
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 44);
-  return slug || "workspace";
 }
 
 /**
@@ -254,27 +269,10 @@ export async function signUp(input: SignupInput): Promise<AuthResult<SignupError
 
   try {
     const user = await tx(async (db) => {
-      // A short random suffix keeps workspace slugs unique without exposing
-      // sequential account numbers or requiring a retry loop.
-      const base = slugify(company || name || email.split("@")[0]);
-      const slug = `${base}-${crypto.randomBytes(4).toString("hex")}`;
-      const brand = {
-        voice: "warm, direct, never salesy",
-        city: "",
-        neighborhoods: [] as string[],
-        pillars: pack.pillars,
-      };
-
-      const clientRow = await db.query<{ id: string }>(
-        `INSERT INTO clients (slug, name, brokerage, brand_json, icp_json, country, currency, content_language, industry, timezone)
-         VALUES ($1, $2, $3, $4::jsonb, '{}'::jsonb, $5, $6, $7, $8, $9)
-         RETURNING id`,
+      const clientId = await insertWorkspace(db, {
         // An agent sells under their own name; any other workspace is the business itself.
-        [slug, pack.hasListings ? name : company || name, company, JSON.stringify(brand),
-          profile.country, profile.currency, profile.content_language, profile.industry, profile.timezone],
-      );
-      const clientId = clientRow.rows[0]?.id;
-      if (!clientId) throw new Error("client insert returned no row");
+        name: pack.hasListings ? name : company || name, company, slugFrom: company || name || email.split("@")[0], profile,
+      });
 
       // New accounts start unverified in live installs; mock/dev is auto-verified.
       const verifiedAt = process.env.MOCK_MODE === "true" ? new Date() : null;

@@ -3,7 +3,8 @@ import { packFor } from "../industries";
 import type { Subject } from "../industries/types";
 import { completeJson } from "../llm";
 import { writeIn } from "../locale";
-import { samplePlan } from "./samples";
+import type { MonthSlot } from "../goals/month";
+import { sampleMonth, samplePlan } from "./samples";
 
 export const BlueprintSchema = z.object({
   summary: z.string(),
@@ -27,5 +28,31 @@ export async function planCampaign(g: GoalBrief, who: Subject & { content_langua
     schema: BlueprintSchema,
     maxTokens: 3000,
     mock: () => samplePlan(who.industry, g.platforms, g.days),
+  });
+}
+
+const MonthSchema = z.object({
+  summary: z.string(),
+  posts: z.array(z.object({
+    slot: z.number().int(), hook: z.string().min(1), angle: z.string(), format: z.string().default("text"),
+    hour: z.number().int().min(0).max(23), rationale: z.string(),
+  })).min(1).max(40),
+});
+export type MonthIdeas = z.infer<typeof MonthSchema>;
+
+export interface MonthBrief {
+  objective: string; audience: string; month: string; slots: (MonthSlot & { date: string })[];
+  voice: unknown; research: unknown; brandContext: string[]; alreadyUsed: string[]; workedBest: unknown[];
+}
+
+/** Ideas for given days, channels and subjects. Which post goes where is decided in lib/goals/month.ts. */
+export async function planMonth(g: MonthBrief, who: Subject & { content_language: string }) {
+  return completeJson({
+    system: `You are a social media strategist planning a month of posts for one business. Each post must stand alone and suit its channel. ${writeIn(who)} Only "hook" is read by customers; write summary, angle and rationale in English for our team. ${packFor(who.industry).context(who).join(" ")}`,
+    instruction: `Give one idea for each of the ${g.slots.length} slots. Follow the slot's theme when it has one. Mix teaching, showing the work, answering questions and inviting people in; at most one in four may sell. Never repeat or rephrase anything in alreadyUsed, or another slot. Learn from workedBest without copying it. Mention a holiday or season only if it is real and close to the slot's date. Return {"summary":string,"posts":[{"slot":number,"hook","angle","format","hour":0-23 in local time,"rationale"}]}.`,
+    data: g,
+    schema: MonthSchema,
+    maxTokens: 1000 + g.slots.length * 260,
+    mock: () => sampleMonth(who.industry, g.slots),
   });
 }

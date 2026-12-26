@@ -1,7 +1,7 @@
 import { meterPostPublished } from "../billing/events";
 import { withTenant } from "../tenant";
 import { callTool, ApprovalRequired } from "../agents/tools";
-import { idempotencyKey } from "../agents/retry";
+import { idempotencyKey, RateLimitedError } from "../agents/retry";
 import { transition } from "./state";
 import { logStep } from "../agents/steps";
 
@@ -18,15 +18,16 @@ interface PostRow {
  * A crash between the platform call and the DB write leaves the row in 'publishing' and it is NOT
  * auto-reclaimed — a human checks the platform — because retrying could double-post.
  */
-export async function publishPost(clientId: string, postId: string, opts: { final?: boolean } = {}): Promise<"published" | "skipped" | "retry" | "failed"> {
+export async function publishPost(clientId: string, postId: string, opts: { final?: boolean; onTime?: boolean } = {}): Promise<"published" | "skipped" | "retry" | "failed"> {
   const post = await withTenant(clientId, async (db) => {
     const { rows } = await db.query<PostRow>(
       `SELECT id, goal_id, platform, body, media_url, scheduled_at, approval_status, publish_status
          FROM campaign_posts
-        WHERE id=$1 AND client_id=$2 AND publish_status='queued' AND approval_status='approved' FOR UPDATE SKIP LOCKED`,
-      [postId, clientId],
+        WHERE id=$1 AND client_id=$2 AND publish_status='queued' AND approval_status='approved'
+          AND ($3::boolean IS NOT TRUE OR scheduled_at <= now() + interval '1 minute') FOR UPDATE SKIP LOCKED`,
+      [postId, clientId, !!opts.onTime],
     );
-    if (!rows[0]) return null; // already claimed, published, or not approved
+    if (!rows[0]) return null; // already claimed, published, not approved, or moved to a later time
     const key = idempotencyKey(rows[0].goal_id, rows[0].id, rows[0].platform, rows[0].scheduled_at);
     await db.query(
       `UPDATE campaign_posts SET publish_status='publishing', attempts=attempts+1, idempotency_key=$2, updated_at=now() WHERE id=$1`,
@@ -43,11 +44,16 @@ export async function publishPost(clientId: string, postId: string, opts: { fina
       postId: post.id, idempotencyKey: post.key, platform: post.platform, content: post.body,
       mediaUrls: post.media_url ? [post.media_url] : [], scheduledAt: post.scheduled_at.toISOString(),
     });
-    await withTenant(clientId, (db) => db.query(`UPDATE campaign_posts SET publish_status='published', external_post_id=$2, last_error='', updated_at=now() WHERE id=$1`, [postId, out.externalId]));
-    await meterPostPublished(clientId, postId);
+    await withTenant(clientId, (db) => db.query(`UPDATE campaign_posts SET publish_status='published', external_post_id=$2, published_via=$3, published_at=now(), last_error='', updated_at=now() WHERE id=$1`, [postId, out.externalId, out.mode]));
+    // Postiz only took it so far. It is counted once the platform has it: lib/goals/postiz-sync.ts.
+    if (out.mode !== "postiz") await meterPostPublished(clientId, postId);
     await finishPublishingIfDone(clientId, post.goal_id);
     return "published";
   } catch (e) {
+    if (e instanceof RateLimitedError) { // nothing was sent: wait for our turn, however often that takes
+      await withTenant(clientId, (db) => db.query(`UPDATE campaign_posts SET publish_status='queued', updated_at=now() WHERE id=$1`, [postId]));
+      throw e;
+    }
     const retryable = !(e instanceof ApprovalRequired) && (e as { retryable?: boolean }).retryable !== false;
     const final = opts.final || !retryable;
     await withTenant(clientId, (db) => db.query(`UPDATE campaign_posts SET publish_status=$2, last_error=$3, updated_at=now() WHERE id=$1`, [postId, final ? "failed" : "queued", (e as Error).message.slice(0, 500)]));
@@ -58,6 +64,8 @@ export async function publishPost(clientId: string, postId: string, opts: { fina
 
 export async function finishPublishingIfDone(clientId: string, goalId: string): Promise<void> {
   await withTenant(clientId, async (db) => {
+    // While posts still wait for approval, the campaign goes on whatever has been published.
+    if ((await db.query<{ status: string }>(`SELECT status FROM campaign_goals WHERE id=$1 AND client_id=$2 FOR UPDATE`, [goalId, clientId])).rows[0]?.status !== "PUBLISHING") return;
     const { rows } = await db.query<{ open: number; ok: number }>(
       `SELECT count(*) FILTER (WHERE publish_status IN ('queued','publishing'))::int AS open,
               count(*) FILTER (WHERE publish_status='published')::int AS ok

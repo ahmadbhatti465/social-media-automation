@@ -29,6 +29,8 @@ export interface Client {
   industry: string;
   postal_address: string;
   monthly_cost_cap_usd: number;
+  /** Run by an agency for a client who owns it. */
+  managed: boolean;
   created_at: string;
 }
 

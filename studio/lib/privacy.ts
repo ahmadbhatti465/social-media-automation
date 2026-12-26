@@ -38,6 +38,8 @@ export async function exportWorkspace(clientId: string): Promise<Record<string, 
     lead_forms: await q(db, `SELECT * FROM lead_forms WHERE client_id=$1`),
     tracked_links: await q(db, `SELECT * FROM tracked_links WHERE client_id=$1`),
     link_visits: await q(db, `SELECT * FROM link_visits WHERE client_id=$1`),
+    content_plan: await q(db, `SELECT * FROM content_plans WHERE client_id=$1`),
+    approval_links: await q(db, `SELECT id, goal_id, name, email, created_at, sent_at, expires_at, revoked_at, finished_at FROM approval_links WHERE client_id=$1`),
     lead_events: await q(db, `SELECT e.* FROM lead_events e JOIN leads l ON l.id=e.lead_id WHERE l.client_id=$1`),
     appointments: await q(db, `SELECT a.* FROM appointments a JOIN leads l ON l.id=a.lead_id WHERE l.client_id=$1`),
     calls: await q(db, `SELECT c.* FROM calls c JOIN leads l ON l.id=c.lead_id WHERE l.client_id=$1`),
@@ -85,5 +87,13 @@ export async function deleteWorkspace(clientId: string, userId: string, confirm:
   console.warn(`[privacy] purged ${purged}/${keys.length} media objects for ${clientId}`);
 
   await audit({ clientId, actor: { type: "user", id: userId }, action: "workspace.delete" }); // gone with the cascade; the console line above is the durable trace
-  await tx(async (db) => { await db.query(`DELETE FROM clients WHERE id=$1`, [clientId]); });
+  await tx(async (db) => {
+    await db.query(`SELECT set_config('app.system','on',true)`);
+    // Logins go with their workspace, so people who also work elsewhere are moved there first.
+    await db.query(
+      `UPDATE users u SET client_id=o.client_id, role=o.role
+         FROM (SELECT DISTINCT ON (user_id) user_id, client_id, role FROM memberships WHERE client_id <> $1 ORDER BY user_id, created_at) o
+        WHERE u.id=o.user_id AND u.client_id=$1`, [clientId]);
+    await db.query(`DELETE FROM clients WHERE id=$1`, [clientId]);
+  });
 }

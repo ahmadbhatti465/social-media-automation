@@ -1,6 +1,6 @@
-import { one } from "../db";
 import { haltState } from "../runtime/capacity";
 import { underCostCap } from "../costs";
+import { tOne } from "../tenant";
 import type { Client } from "../types";
 import { assertCanRun } from "./entitlements";
 import { recordBillableSafe } from "./meter";
@@ -13,11 +13,8 @@ import { recordBillableSafe } from "./meter";
  */
 async function workspaceVerified(clientId: string): Promise<boolean> {
   if (process.env.MOCK_MODE === "true") return true;
-  const row = await one<{ one: number }>(
-    `SELECT 1 AS one FROM users WHERE client_id = $1 AND email_verified_at IS NOT NULL LIMIT 1`,
-    [clientId],
-  );
-  return !!row;
+  return !!(await tOne(clientId,
+    `SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.client_id = $1 AND u.email_verified_at IS NOT NULL LIMIT 1`, [clientId]));
 }
 
 /**

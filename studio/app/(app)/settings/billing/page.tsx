@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/auth";
+import { APP_NAME } from "@/lib/brand";
 import { many } from "@/lib/db";
 import { openPortalAction, setCallsAction, startCheckoutAction } from "@/lib/billing/actions";
 import { CALLS, callsOnSale, perCreditText, pricesIn, priceText } from "@/lib/billing/prices";
@@ -19,6 +20,15 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   if (!can(user.role, "manage_billing")) redirect("/settings");
   const client = await resolveClient(user);
   const sp = await searchParams;
+  if (client.managed) {
+    return (
+      <>
+        <div className="page-head animate-in delay-75"><div><h1>Billing</h1><p>{APP_NAME} runs this workspace for you.</p></div></div>
+        {sp.error ? <div className="notice notice-danger" role="alert">{sp.error}</div> : null}
+        <section className="card card-pad"><p>Your service is invoiced directly, so there is nothing to pay or choose here. Questions about an invoice? Reply to the email it came with.</p></section>
+      </>
+    );
+  }
   const [state, plans, events] = await Promise.all([
     getBillingState(client.id),
     many<PlanRow>(`SELECT * FROM plans WHERE active ORDER BY sort`),

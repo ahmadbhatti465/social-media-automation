@@ -16,14 +16,18 @@ import { isTask, nextRun, TASKS, tooLate, type TaskDef, type TaskName } from "./
 interface Row { task: string; enabled: boolean; next_run_at: Date | null; last_run_at: Date | null; last_status: string; last_note: string }
 export interface ScheduleView extends TaskDef { task: TaskName; enabled: boolean; nextRunAt: Date | null; lastRunAt: Date | null; lastStatus: string; lastNote: string; unavailable: string }
 
-const unavailable = async (clientId: string, task: TaskName): Promise<string> => (task === "calls" ? callsUnavailable(clientId) : "");
+const unavailable = async (clientId: string, task: TaskName): Promise<string> => {
+  if (task === "calls") return callsUnavailable(clientId);
+  if (task === "plan") return (await tOne(clientId, `SELECT 1 FROM content_plans WHERE client_id=$1`, [clientId])) ? "" : "Make a monthly plan first.";
+  return "";
+};
 
 export async function listSchedules(clientId: string): Promise<ScheduleView[]> {
   const rows = new Map((await tMany<Row & { client_id: string }>(clientId, `SELECT * FROM workspace_schedules WHERE client_id=$1`, [clientId])).map((r) => [r.task, r]));
-  const noCalls = await unavailable(clientId, "calls");
+  const why = new Map(await Promise.all((["calls", "plan"] as const).map(async (t) => [t as TaskName, await unavailable(clientId, t)] as const)));
   return (Object.keys(TASKS) as TaskName[]).map((task) => {
     const r = rows.get(task);
-    return { ...TASKS[task], task, enabled: !!r?.enabled, nextRunAt: r?.enabled ? r.next_run_at : null, lastRunAt: r?.last_run_at ?? null, lastStatus: r?.last_status ?? "", lastNote: r?.last_note ?? "", unavailable: task === "calls" ? noCalls : "" };
+    return { ...TASKS[task], task, enabled: !!r?.enabled, nextRunAt: r?.enabled ? r.next_run_at : null, lastRunAt: r?.last_run_at ?? null, lastStatus: r?.last_status ?? "", lastNote: r?.last_note ?? "", unavailable: why.get(task) ?? "" };
   });
 }
 
@@ -136,6 +140,7 @@ const WORK: Record<TaskName, (client: Client, now: Date) => Promise<string>> = {
     await sendMonthlyReport(client, to, lastMonth(client.timezone, now));
     return `Sent to ${to.length} ${to.length === 1 ? "person" : "people"}`;
   },
+  plan: async (client, now) => (await import("../plans")).prepareDue(client, now), // imported late: plans.ts turns this task on
   async reactivation(client) {
     const leads = await tMany<Lead>(client.id,
       `SELECT * FROM leads WHERE client_id=$1 AND status='contacted' AND email<>'' AND dnc_at IS NULL AND last_contact_at < now() - interval '30 days'

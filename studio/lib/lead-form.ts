@@ -11,6 +11,7 @@ import { completeJson } from "./llm";
 import { writeIn } from "./locale";
 import { asSystem } from "./ops/system";
 import { reportRecipients } from "./reports";
+import { workspaceLink } from "./team";
 import { tOne, tSql } from "./tenant";
 import type { Client } from "./types";
 
@@ -129,7 +130,7 @@ export async function submitEnquiry(f: PublicForm, i: Enquiry): Promise<string> 
   // Told at once: how fast a business answers decides whether an enquiry becomes a customer.
   const to = await reportRecipients(f.client.id);
   if (to.length) {
-    const url = `${(process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "")}/leads/${lead.id}`;
+    const url = workspaceLink(f.client.id, `/leads/${lead.id}`);
     await sendEmail({ to, subject: `New enquiry for ${f.client.name}`, text: `Someone left their details on your enquiry page. Open it here: ${url}`, html: `<p>Someone left their details on your enquiry page.</p><p><a href="${url}">Open the enquiry</a></p>` })
       .catch((e) => console.error("[form] owner not notified:", (e as Error).message));
   }

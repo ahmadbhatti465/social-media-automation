@@ -5,7 +5,7 @@ import { withTenant } from "../tenant";
 import { transition, type GoalStatus } from "./state";
 import { logStep } from "../agents/steps";
 import { callTool, ApprovalRequired, newPostId } from "../agents/tools";
-import { planCampaign, type Blueprint } from "../agents/strategist";
+import { planCampaign, planMonth, type Blueprint, type MonthIdeas } from "../agents/strategist";
 import { critique, VOICE_OK, type CriticResult } from "../agents/critic";
 import type { Research } from "../agents/research";
 import { idempotencyKey } from "../agents/retry";
@@ -16,17 +16,29 @@ import { writeIn } from "../locale";
 import { postLength } from "../agents/platforms";
 import { getWorkspace } from "../queries";
 import { ensureForm } from "../lead-form";
+import { draftsReady } from "../approval-links";
+import { underCostCap } from "../costs";
+import { one } from "../db";
 import { canHoldLink, linkUrl, newCode, saveLink } from "../links";
 import { retrieve } from "../memory";
 import { getConnection } from "../platforms/connections";
 import { voiceOf } from "../voice/profile";
 import { engageComments } from "./engage";
+import { bestHooks, recentHooks, tellMonthFailed } from "../plans";
+import { LLM_MOCK } from "../llm";
+import { atLocalHour } from "../time";
+import { repeats, spreadHours, type MonthSlot } from "./month";
+import { leadsFrom } from "./queries";
+import { finishPublishingIfDone } from "./publisher";
+import { releasePosts } from "./release";
 import { postTime } from "./timing";
 
 export interface GoalRow {
   id: string; client_id: string; objective: string; audience: string; platforms: string[];
   starts_at: Date; ends_at: Date | null; voice_json: Record<string, unknown>; status: GoalStatus;
   blueprint: Blueprint | Record<string, never>; research: unknown; destination: string; autopilot: boolean; cost_cap_usd: number;
+  /** Set when a monthly plan made it. */
+  plan_month: string; plan_json: { slots?: MonthSlot[] };
 }
 
 /** What the worker should do after an advance step. */
@@ -56,8 +68,11 @@ async function policyFor(clientId: string, goal: GoalRow) {
 
 
 async function fail(clientId: string, goalId: string, reason: string): Promise<Next> {
+  const { plan_month, status } = await loadGoal(clientId, goalId);
   await withTenant(clientId, (db) => transition(db, clientId, goalId, "FAILED", reason.slice(0, 500)));
   await logStep({ clientId, goalId, role: "system", message: `Goal failed: ${reason}`, status: "error" });
+  // A month that was written and then turned down is no news to the person who did it.
+  if (plan_month && status !== "SCHEDULED") await tellMonthFailed(clientId, goalId, plan_month, reason).catch((e) => console.error("[plan] team not told:", (e as Error).message));
   return { kind: "done" };
 }
 
@@ -85,8 +100,18 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
     return { kind: "monitor", delayMs: 15 * 60_000 };
   }
 
-  if (goal.status !== "QUEUED" && (await goalCost(clientId, goalId)) > Number(goal.cost_cap_usd)) {
+  // Out of budget with nothing written is a failure. With some posts written, those go on (see GENERATING_ASSETS).
+  const written = async () => Number(await withTenant(clientId, async (db) => (await db.query(`SELECT 1 FROM campaign_posts WHERE goal_id=$1 LIMIT 1`, [goalId])).rowCount));
+  if (["RESEARCHING", "PLANNING_CONTENT", "GENERATING_ASSETS"].includes(goal.status) && (await goalCost(clientId, goalId)) > Number(goal.cost_cap_usd) && !(await written())) {
     return fail(clientId, goalId, `cost cap of $${goal.cost_cap_usd} reached`);
+  }
+  const spends = ["QUEUED", "RESEARCHING", "PLANNING_CONTENT", "GENERATING_ASSETS"].includes(goal.status);
+  const cap = spends ? Number((await one<{ cap: string }>(`SELECT monthly_cost_cap_usd AS cap FROM clients WHERE id=$1`, [clientId]))?.cap ?? 0) : 0;
+  if (cap && !(await underCostCap(clientId, cap))) {
+    const msg = `Paused: this month's AI limit of $${cap} is used up. It continues next month, or when the limit is raised.`;
+    const last = await withTenant(clientId, async (db) => (await db.query<{ message: string }>(`SELECT message FROM agent_steps WHERE goal_id=$1 ORDER BY seq DESC LIMIT 1`, [goalId])).rows[0]?.message);
+    if (last !== msg) await logStep({ clientId, goalId, role: "system", message: msg, status: "blocked" });
+    return { kind: "monitor", delayMs: 60 * 60_000 };
   }
   const policy = await policyFor(clientId, goal);
   const ctx = (role: "strategist" | "creator" | "critic" | "publisher" | "analyst") => ({ clientId, goalId, role, policy });
@@ -111,6 +136,7 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
         const voice = await voiceOf(clientId);
         const mem = { lines: [...voice.lessons.map((l) => `lesson: ${l}`), ...recalled.items.map((m) => `${m.kind}: ${m.text}`)] };
         const days = Math.max(1, Math.min(60, Math.ceil(((goal.ends_at?.getTime() ?? Date.now() + 7 * 864e5) - Date.now()) / 864e5)));
+        if (goal.plan_json.slots?.length) return planMonthStep(clientId, goalId, goal, mem.lines, ctx("strategist"));
         const { value, usage } = await planCampaign({ objective: goal.objective, audience: goal.audience, platforms: goal.platforms, days, voice: goal.voice_json, research: goal.research, brandContext: mem.lines }, await getWorkspace(clientId));
         // Never let the planner invent platforms the user did not choose.
         const posts = value.posts.filter((p) => goal.platforms.map((x) => x.toLowerCase()).includes(p.platform.toLowerCase()));
@@ -135,6 +161,13 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
         const seen = new Set(existing.map((e) => `${e.platform}|${e.hook}`));
         for (const bpPost of bp.posts) {
           if (seen.has(`${bpPost.platform}|${bpPost.hook}`)) continue;
+          if ((await goalCost(clientId, goalId)) > Number(goal.cost_cap_usd)) {
+            const n = await withTenant(clientId, async (db) => (await db.query(`SELECT 1 FROM campaign_posts WHERE goal_id=$1`, [goalId])).rowCount);
+            if (!n) return fail(clientId, goalId, `cost cap of $${goal.cost_cap_usd} reached`);
+            await logStep({ ...ctx("creator"), message: `Stopped at ${n} of ${bp.posts.length} posts: the budget of $${goal.cost_cap_usd} for this campaign is used up`, status: "error" });
+            break;
+          }
+          if (cap && !(await underCostCap(clientId, cap))) return { kind: "continue" }; // the check at the top pauses it, and it resumes here
           const postId = newPostId();
           const recalled = await retrieve(clientId, `${bpPost.hook}\n${bpPost.angle}\n${goal.objective}`, { k: 8 });
           const memLines = recalled.items.map((m) => `${m.kind}: ${m.text}`);
@@ -187,6 +220,9 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
         }
         await move(clientId, goalId, "AWAITING_APPROVAL");
         await logStep({ ...ctx("publisher"), message: "Drafts ready — waiting for your approval", tier: "HIGH" });
+        // Once a campaign: rewriting one post later is something they asked for and are watching.
+        const times = await withTenant(clientId, async (db) => (await db.query(`SELECT 1 FROM campaign_goal_transitions WHERE goal_id=$1 AND to_status='AWAITING_APPROVAL'`, [goalId])).rowCount);
+        if (times === 1) await draftsReady(clientId, goalId).catch((e) => logStep({ ...ctx("publisher"), message: `Could not email that drafts are ready: ${(e as Error).message}`, status: "error" }));
         return { kind: "wait" };
       }
 
@@ -194,12 +230,15 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
         return { kind: "wait" }; // resumed by approvePost()
 
       case "SCHEDULED": {
-        const posts = await withTenant(clientId, async (db) => (await db.query<{ id: string; scheduled_at: Date }>(
-          `SELECT id, scheduled_at FROM campaign_posts WHERE goal_id=$1 AND approval_status='approved' AND publish_status='none'`, [goalId])).rows);
-        if (!posts.length) return fail(clientId, goalId, "no approved posts to publish");
-        await withTenant(clientId, (db) => db.query(`UPDATE campaign_posts SET publish_status='queued' WHERE goal_id=$1 AND approval_status='approved' AND publish_status='none'`, [goalId]));
+        const { left, approved } = await withTenant(clientId, async (db) => ({
+          left: await releasePosts(db, clientId, goalId),
+          approved: (await db.query(`SELECT 1 FROM campaign_posts WHERE goal_id=$1 AND approval_status='approved' LIMIT 1`, [goalId])).rowCount,
+        }));
+        if (!approved) return fail(clientId, goalId, "no approved posts to publish");
         await move(clientId, goalId, "PUBLISHING");
-        return { kind: "schedule", postIds: posts.map((p) => ({ id: p.id, at: p.scheduled_at })) };
+        // Posts approved earlier may all be out already, and then nothing else would move the campaign on.
+        if (!left.length) { await finishPublishingIfDone(clientId, goalId); return { kind: "continue" }; }
+        return { kind: "schedule", postIds: left };
       }
 
       case "PUBLISHING":
@@ -217,22 +256,51 @@ export async function advanceGoal(clientId: string, goalId: string): Promise<Nex
   }
 }
 
-/** Platforms do not report leads; our own tracked links do. */
-const leadsFrom = (clientId: string, postId: string): Promise<number> =>
-  withTenant(clientId, async (db) => (await db.query<{ n: number }>(`SELECT count(*)::int n FROM leads d JOIN tracked_links l ON l.id=d.link_id WHERE l.post_id=$1 AND d.client_id=$2`, [postId, clientId])).rows[0].n);
+const monthLabel = (key: string) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" });
+
+/** A blueprint for a month: our days and channels, the strategist's ideas, and nothing said twice. */
+async function planMonthStep(clientId: string, goalId: string, goal: GoalRow, brandContext: string[], ctx: Parameters<typeof callTool>[0]): Promise<Next> {
+  const who = await getWorkspace(clientId);
+  const slots = goal.plan_json.slots!.map((s) => ({ ...s, date: atLocalHour(goal.starts_at, who.timezone, s.dayOffset, 12).toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long", timeZone: who.timezone }) }));
+  const used = await recentHooks(clientId), workedBest = await bestHooks(clientId);
+  const ideas = new Map<number, MonthIdeas["posts"][number]>();
+  let summary = "";
+  for (let round = 0; round < 2 && ideas.size < slots.length; round++) {
+    const open = slots.filter((s) => !ideas.has(s.slot));
+    const said = [...used, ...[...ideas.values()].map((p) => p.hook)];
+    const { value, usage } = await planMonth({ objective: goal.objective, audience: goal.audience, month: monthLabel(goal.plan_month), slots: open, voice: goal.voice_json, research: goal.research, brandContext, alreadyUsed: said, workedBest }, who);
+    summary ||= value.summary;
+    for (const p of value.posts) {
+      if (!open.some((s) => s.slot === p.slot) || ideas.has(p.slot)) continue;
+      if (!LLM_MOCK && repeats(p.hook, said)) continue;
+      if ([...ideas.values()].some((x) => x.hook === p.hook)) continue;
+      ideas.set(p.slot, p); said.push(p.hook);
+    }
+    await logStep({ ...ctx, message: `Plan for ${monthLabel(goal.plan_month)}: ${ideas.size} of ${slots.length} ideas ready`, output: { posts: ideas.size, best: workedBest.length }, usage });
+  }
+  if (!ideas.size) return fail(clientId, goalId, "The strategist had no new ideas for this month. Add subjects to the plan and try again.");
+  const posts = spreadHours(slots.filter((s) => ideas.has(s.slot)).map((s) => {
+    const { hook, angle, format, hour, rationale } = ideas.get(s.slot)!;
+    return { platform: s.platform, dayOffset: s.dayOffset, hook, angle, format, hour, rationale };
+  }));
+  await withTenant(clientId, (db) => db.query(`UPDATE campaign_goals SET blueprint=$3 WHERE id=$1 AND client_id=$2`, [goalId, clientId, JSON.stringify({ summary, posts })]));
+  await move(clientId, goalId, "GENERATING_ASSETS");
+  return { kind: "continue" };
+}
 
 async function monitorStep(clientId: string, goalId: string, goal: GoalRow, ctx: any): Promise<Next> {
-  const posts = await withTenant(clientId, async (db) => (await db.query<{ id: string; platform: string; external_post_id: string }>(
-    `SELECT id, platform, external_post_id FROM campaign_posts WHERE goal_id=$1 AND publish_status='published'`, [goalId])).rows);
+  const posts = await withTenant(clientId, async (db) => (await db.query<{ id: string; platform: string; external_post_id: string; published_via: string }>(
+    `SELECT id, platform, external_post_id, published_via FROM campaign_posts WHERE goal_id=$1 AND publish_status='published'`, [goalId])).rows);
   const mockMetrics = process.env.MOCK_MODE === "true" || !process.env.ANTHROPIC_API_KEY;
   const noData: string[] = [];
   for (const p of posts) {
+    if (p.published_via === "postiz") continue; // lib/goals/postiz-sync.ts reads these, once a day
     let native = false;
     try { native = !!(await getConnection(clientId, p.platform)); } catch (e) {
       await logStep({ clientId, goalId, role: "analyst", message: `${p.platform} connection problem: ${(e as Error).message}`, status: "error" });
       continue;
     }
-    if (!native && !mockMetrics) { noData.push(p.platform); continue; } // Postiz-published posts expose no metrics API here
+    if (!native && !mockMetrics) { noData.push(p.platform); continue; }
     try {
       const m = await callTool(ctx, "fetch_post_metrics", { postId: p.id, platform: p.platform, externalId: p.external_post_id });
       const leads = Math.max(m.leads ?? 0, await leadsFrom(clientId, p.id));
@@ -243,8 +311,9 @@ async function monitorStep(clientId: string, goalId: string, goal: GoalRow, ctx:
     if (native) await engageComments(clientId, goalId, p, await policyFor(clientId, goal)).catch(async (e) =>
       logStep({ clientId, goalId, role: "publisher", message: `Comment engagement failed: ${(e as Error).message}`, status: "error" }));
   }
-  if (noData.length) await logStep({ clientId, goalId, role: "analyst", message: `No metrics for ${[...new Set(noData)].join(", ")}: connect the account natively in Command Center to track results (Postiz-published posts can't be measured)` });
-  const windowH = Number(process.env.MONITOR_WINDOW_HOURS ?? 24);
+  if (noData.length) await logStep({ clientId, goalId, role: "analyst", message: `No metrics for ${[...new Set(noData)].join(", ")}: connect the account in Command Center to see results` });
+  // Numbers that come once a day need three days before they say anything about the last post.
+  const windowH = Number(process.env.MONITOR_WINDOW_HOURS ?? (posts.some((p) => p.published_via === "postiz") ? 72 : 24));
   const lastPost = await withTenant(clientId, async (db) => (await db.query<{ t: Date | null }>(`SELECT max(scheduled_at) t FROM campaign_posts WHERE goal_id=$1 AND publish_status='published'`, [goalId])).rows[0]?.t);
   const until = (lastPost?.getTime() ?? Date.now()) + windowH * 36e5;
   if (!mockMetrics && Date.now() < until) return { kind: "monitor", delayMs: Math.min(60 * 60_000, until - Date.now()) };

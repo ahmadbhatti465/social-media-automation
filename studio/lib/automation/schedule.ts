@@ -28,6 +28,7 @@ export const TASKS = {
   produce: { label: "Content production", what: "Turns up to 3 ideas into finished posts. They wait for your approval.", when: "Every day at 07:30", days: EVERY_DAY, times: [[7, 30]], graceMin: 180 },
   report: { label: "Weekly report", what: "Emails the week's results to the workspace owners.", when: "Mondays at 08:00", days: [1], times: [[8, 0]], graceMin: 180 },
   monthly: { label: "Monthly results", what: "Emails the owners what last month's posts brought in: visits, leads, bookings and the best post.", when: "On the 1st at 08:00", days: EVERY_DAY, monthDay: 1, times: [[8, 0]], graceMin: 3 * 24 * 60 },
+  plan: { label: "Monthly plan", what: "Writes next month's posts a week early and tells you when they are ready to check.", when: "Checks every day at 06:15", days: EVERY_DAY, times: [[6, 15]], graceMin: 12 * 60 },
   reactivation: { label: "Win back old leads", what: "Emails up to 10 leads you have not contacted for 30 days.", when: "Tuesdays at 09:00", days: [2], times: [[9, 0]], graceMin: 120, contacts: true },
   calls: { label: "AI calls", what: "Calls leads who agreed to be contacted, best score first, up to 2 at a time.", when: "Monday to Friday, 08:00 to 20:00", days: WEEKDAYS, times: everyFiveMinutes, graceMin: 5, contacts: true },
 } as const satisfies Record<string, TaskDef>;

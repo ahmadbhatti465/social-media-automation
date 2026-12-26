@@ -35,6 +35,7 @@ import { pillarsFor, readProfile, type Profile } from "./profile";
 import * as leads from "./leads";
 import * as listings from "./listings";
 import { getContent, getLead, resolveClient } from "./queries";
+import { workspacesOf } from "./workspaces";
 import { sendWeeklyReport } from "./reports";
 import type { Client } from "./types";
 import { learnFromEdit, learnFromReason } from "./voice/lessons";
@@ -478,7 +479,8 @@ export async function loginAction(fd: FormData): Promise<void> {
   await resetRateLimit(`login:id:${ip}:${email}`);
   await resetRateLimit(`login:email:${email}`);
   await setSessionCookie(result.user.id);
-  // A setup check that fails must not stop someone from signing in.
+  // A check that fails must not stop someone from signing in.
+  if ((await workspacesOf(result.user.id).catch(() => [])).length > 1) redirect("/clients");
   redirect((await shouldOnboard(result.user).catch(() => false)) ? "/onboarding" : "/");
 }
 

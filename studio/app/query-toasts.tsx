@@ -141,7 +141,7 @@ export default function QueryToasts() {
       // Only the address changes, and only once the page itself has arrived. Touching the
       // router while the redirect that brought us here is still loading can leave it blank.
       const timer = setInterval(() => {
-        if (!document.querySelector(".content > *")) return;
+        if (!document.querySelector(".content .page-slot > *")) return;
         clearInterval(timer);
         window.history.replaceState(null, "", href);
       }, 200);

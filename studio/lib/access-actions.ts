@@ -91,6 +91,7 @@ export async function revokeApiKeyAction(fd: FormData): Promise<void> {
 
 export interface InviteFormState {
   link?: string;
+  emailed?: boolean;
   error?: string;
 }
 
@@ -103,7 +104,7 @@ async function memberCtx() {
 export async function inviteMemberAction(_p: InviteFormState, fd: FormData): Promise<InviteFormState> {
   try {
     const { user, client } = await memberCtx();
-    const { link } = await createInvite({
+    const invited = await createInvite({
       clientId: client.id,
       actorId: user.id,
       actorRole: user.role,
@@ -113,7 +114,7 @@ export async function inviteMemberAction(_p: InviteFormState, fd: FormData): Pro
       clientName: client.name,
     });
     revalidatePath("/settings/members");
-    return { link };
+    return invited;
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Could not invite" };
   }

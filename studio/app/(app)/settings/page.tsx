@@ -2,17 +2,19 @@ import Link from "next/link";
 
 import { saveSettingsAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
+import { APP_NAME } from "@/lib/brand";
 import { phoneAccount } from "@/lib/comms/accounts";
 import { tMany } from "@/lib/tenant";
 import { INDUSTRIES, packFor } from "@/lib/industries";
 import { COUNTRIES, CURRENCIES, LANGUAGES } from "@/lib/locale";
 import { resolveClient } from "@/lib/queries";
 import { can } from "@/lib/rbac";
-import { ChevronRight, CreditCard, Icon, Shield } from "../components/icons";
+import { CreditCard, Icon, Shield } from "../components/icons";
 
 export const dynamic = "force-dynamic";
 
-const PLATFORMS = ["instagram", "facebook", "tiktok", "youtube", "linkedin", "x", "gbp", "pinterest", "threads"];
+const PLATFORM_NAMES: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", linkedin: "LinkedIn", x: "X", threads: "Threads", gbp: "Google Business" };
+const PLATFORMS = Object.keys(PLATFORM_NAMES);
 
 export default async function SettingsPage({
   searchParams,
@@ -23,9 +25,9 @@ export default async function SettingsPage({
   const client = await resolveClient(user);
   const sp = await searchParams;
 
-  const accounts = await tMany<{ platform: string; handle: string; status: string }>(
+  const accounts = await tMany<{ platform: string; handle: string; status: string; problem: string }>(
     client.id,
-    `SELECT platform, handle, status FROM social_accounts WHERE client_id = $1`,
+    `SELECT platform, handle, status, problem FROM social_accounts WHERE client_id = $1`,
     [client.id],
   );
   const phone = await phoneAccount(client.id);
@@ -254,7 +256,7 @@ export default async function SettingsPage({
               and add keys to go live.
             </p>
             <div className="list small" style={{ marginTop: 14 }}>
-              <Status label="LLM" value={Boolean(process.env.OPENAI_API_KEY)} />
+              <Status label="LLM" value={Boolean(process.env.ANTHROPIC_API_KEY)} />
               <Status label="Voice (Vapi)" value={Boolean(process.env.VAPI_API_KEY)} />
               <Status label="Your phone number" value={Boolean(phone)} />
               <Status label="Publishing (Postiz)" value={Boolean(process.env.POSTIZ_API_KEY)} />
@@ -271,25 +273,23 @@ export default async function SettingsPage({
                 const acct = connected.get(p);
                 return (
                   <div className="list-row" key={p}>
-                    <span style={{ textTransform: "capitalize", flex: 1 }}>{p}</span>
+                    <span style={{ flex: 1 }}>{PLATFORM_NAMES[p]}{acct?.status === "connected" && acct.handle ? <span className="tiny faint"> {acct.handle}</span> : null}{acct?.problem ? <span className="tiny danger-text"> {acct.problem}</span> : null}</span>
                     <span
                       className={`badge ${
                         acct?.status === "connected" ? "badge-ok" : ""
                       }`}
                     >
-                      {acct?.status || "not configured"}
+                      {acct?.status === "error" ? "needs attention" : acct?.status === "connected" ? "connected" : "not connected"}
                     </span>
-                    <Link href={`/settings?connect=${p}`} className="btn btn-icon btn-sm btn-ghost" aria-label={`Connect ${p}`}>
-                      <ChevronRight size={12} />
-                    </Link>
                   </div>
                 );
               })}
             </div>
             <hr className="hr" />
             <p className="tiny faint" style={{ margin: 0 }}>
-              Business accounts are connected once through Postiz. Publishing is
-              blocked until at least one account is connected.
+              Your {APP_NAME} team connects these for you. You can also connect LinkedIn, X,
+              Instagram and Facebook yourself in the <Link href="/command-center">Command Center</Link>.
+              Nothing is published to an account that is not connected.
             </p>
           </div>
 

@@ -1,6 +1,6 @@
 import { RateLimitedError } from "../agents/retry";
 import { acquire, penalize, specFor } from "./bucket";
-import { PlatformError, type Connection } from "./types";
+import { PlatformError } from "./types";
 
 export function parseRetryAfterMs(res: Response, now = Date.now()): number {
   const ra = res.headers.get("retry-after");
@@ -27,7 +27,7 @@ export interface CallOpts {
  * because retrying a write that actually landed would double-post.
  */
 export async function platformFetch(
-  conn: Pick<Connection, "clientId" | "platform">,
+  conn: { clientId: string; platform: string },
   url: string,
   init: RequestInit = {},
   opts: CallOpts = {},

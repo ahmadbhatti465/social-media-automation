@@ -92,3 +92,14 @@ test("booking slots are weekday hours in the workspace's time", () => {
     }
   }
 });
+
+test("late posts take a free slot, and those on time keep theirs", async () => {
+  const { nextSlot } = await import("../lib/goals/timing");
+  const at = (s: string) => new Date(s), tz = "America/New_York", now = at("2027-03-13T20:00:00Z"); // Saturday 15:00, the night before the clocks change
+  const iso = (d: Date) => d.toISOString();
+  assert.equal(iso(nextSlot(at("2027-03-14T14:00:00Z"), tz, [], now)), "2027-03-14T14:00:00.000Z");
+  assert.equal(iso(nextSlot(at("2027-03-13T19:00:00Z"), tz, [], now)), "2027-03-13T20:05:00.000Z", "an hour late: in a few minutes");
+  assert.equal(iso(nextSlot(at("2027-03-10T14:30:00Z"), tz, [], now)), "2027-03-14T13:30:00.000Z", "days late: the same clock hour, 09:30, next day");
+  assert.equal(iso(nextSlot(at("2027-03-10T14:30:00Z"), tz, [at("2027-03-14T14:00:00Z")], now)), "2027-03-15T13:30:00.000Z", "not next to another post");
+  assert.equal(iso(nextSlot(at("2027-03-13T19:00:00Z"), tz, [at("2027-03-13T21:00:00Z")], now)), "2027-03-14T18:00:00.000Z");
+});

@@ -61,3 +61,15 @@
 .enquiry-agree { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; line-height: 1.5; }
 .enquiry-agree input { margin-top: 3px; }
 .enquiry-trap { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Where a client approves posts, mostly on a phone. */
+.review { width: min(100% - 32px, 560px); margin-inline: auto; padding-block: clamp(24px, 6vh, 64px); display: grid; gap: 20px; }
+.review h1 { font-size: 27px; margin-block: 4px 8px; text-wrap: balance; }
+.review-name { font-size: 17px; font-weight: 750; }
+.review-post { padding: 16px; display: grid; gap: 14px; overflow: hidden; }
+.review-post img { width: 100%; height: auto; border-radius: 10px; }
+.review-post .badge { justify-self: start; }
+.review-post .prewrap { overflow-wrap: anywhere; line-height: 1.55; }
+.review-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.review-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.review-buttons .btn { justify-content: center; min-height: 48px; }

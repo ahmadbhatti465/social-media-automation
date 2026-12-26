@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import { audit } from "./audit";
 import { assertSeatAvailable } from "./runtime/capacity";
 import { tx } from "./db";
+import { appUrl } from "./team";
+import { tOne } from "./tenant";
 import { sendEmail } from "./email";
 import { hashPassword, validatePassword } from "./password";
 import { assignableRoles, roleRank, type RoleName } from "./rbac";
@@ -36,14 +38,31 @@ export async function listMembers(clientId: string): Promise<{ members: Member[]
   });
 }
 
-export async function createInvite(input: {
-  clientId: string; actorId: string; actorRole: string; email: string; role: string; appUrl: string; clientName: string;
-}): Promise<{ link: string }> {
-  const email = input.email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email.");
+/** `emailed` is false when the email could not be sent, so the link has to be passed on by hand. */
+export interface Invited { link: string; emailed: boolean }
+interface InviteInput { clientId: string; actorId: string; email: string; clientName: string }
+
+/** A client can be made the owner of a workspace the team runs for them, once. Nobody else can be invited as owner. */
+export const needsOwner = async (clientId: string): Promise<boolean> =>
+  !!(await tOne(clientId, `SELECT 1 FROM clients c WHERE c.id=$1 AND c.managed AND NOT EXISTS (SELECT 1 FROM memberships WHERE client_id=$1 AND role='owner')`, [clientId]));
+
+export async function createOwnerInvite(i: InviteInput): Promise<Invited> {
+  if (!(await needsOwner(i.clientId))) throw new Error("This workspace already has an owner.");
+  return issueInvite({ ...i, role: "owner", appUrl: appUrl() });
+}
+
+export async function createInvite(input: InviteInput & { actorRole: string; role: string; appUrl: string }): Promise<Invited> {
+  if (input.role === "owner" && roleRank(input.actorRole) >= roleRank("admin")) return createOwnerInvite(input);
   if (!assignableRoles(input.actorRole).includes(input.role as RoleName)) {
     throw new Error("You cannot grant that role.");
   }
+  return issueInvite(input);
+}
+
+async function issueInvite(input: InviteInput & { role: string; appUrl: string }): Promise<Invited> {
+  const email = input.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email.");
+  if (await tOne(input.clientId, `SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.client_id=$1 AND lower(u.email)=$2`, [input.clientId, email])) throw new Error("This person is already in the team.");
   await assertSeatAvailable(input.clientId);
   const { token, hash } = newInviteToken();
   await tx(async (db) => {
@@ -56,14 +75,14 @@ export async function createInvite(input: {
     );
   });
   const link = `${input.appUrl.replace(/\/$/, "")}/invite/${token}`;
-  await sendEmail({
+  const emailed = await sendEmail({
     to: email,
     subject: `You're invited to ${input.clientName}`,
     html: `<p>You've been invited to join <b>${input.clientName.replace(/</g, "&lt;")}</b> as ${input.role}.</p><p><a href="${link}">Accept invite</a> (expires in ${INVITE_TTL_DAYS} days)</p>`,
     text: `Accept your invite: ${link}`,
-  }).catch((e) => console.error("[invite] email failed", e));
+  }).then(() => true, (e) => { console.error("[invite] email failed", e); return false; });
   await audit({ clientId: input.clientId, actor: { type: "user", id: input.actorId }, action: "member.invite", target: email, meta: { role: input.role } });
-  return { link };
+  return { link, emailed };
 }
 
 export async function revokeInvite(clientId: string, id: string, actorId: string): Promise<void> {
@@ -98,26 +117,30 @@ export async function removeMember(clientId: string, actor: { id: string; role: 
     if (!cur) throw new Error("Member not found.");
     if (roleRank(cur.role) >= roleRank(actor.role)) throw new Error("You cannot remove a member at or above your own role.");
     await db.query(`DELETE FROM memberships WHERE user_id=$1 AND client_id=$2`, [userId, clientId]);
-    // Users are single-workspace today: removing access deletes the login.
-    await db.query(`DELETE FROM users WHERE id=$1 AND client_id=$2`, [userId, clientId]);
+    // A login that lives here moves to another workspace of theirs. With none left, it goes too.
+    await db.query(`SELECT set_config('app.system','on',true)`);
+    const other = (await db.query<{ client_id: string; role: string }>(`SELECT client_id, role FROM memberships WHERE user_id=$1 ORDER BY created_at LIMIT 1`, [userId])).rows[0];
+    if (other) await db.query(`UPDATE users SET client_id=$3, role=$4 WHERE id=$1 AND client_id=$2`, [userId, clientId, other.client_id, other.role]);
+    else await db.query(`DELETE FROM users WHERE id=$1 AND client_id=$2`, [userId, clientId]);
   });
   await audit({ clientId, actor: { type: "user", id: actor.id }, action: "member.remove", target: userId });
 }
 
-export interface InvitePreview { clientName: string; email: string; role: string }
+/** `hasLogin`: they already use the app, so they sign in instead of choosing a password. */
+export interface InvitePreview { clientName: string; email: string; role: string; hasLogin: boolean }
 
 export async function previewInvite(token: string): Promise<InvitePreview | null> {
   return tx(async (db) => {
     await db.query(`SELECT set_config('app.invite_lookup','on',true)`);
-    const r = await db.query<{ name: string; email: string; role: string }>(
-      `SELECT c.name, i.email, i.role FROM invites i JOIN clients c ON c.id=i.client_id
+    const r = await db.query<{ name: string; email: string; role: string; has_login: boolean }>(
+      `SELECT c.name, i.email, i.role, EXISTS (SELECT 1 FROM users u WHERE lower(u.email)=lower(i.email)) AS has_login FROM invites i JOIN clients c ON c.id=i.client_id
         WHERE i.token_hash=$1 AND i.accepted_at IS NULL AND i.expires_at > now()`, [hashInviteToken(token)]);
     const row = r.rows[0];
-    return row ? { clientName: row.name, email: row.email, role: row.role } : null;
+    return row ? { clientName: row.name, email: row.email, role: row.role, hasLogin: row.has_login } : null;
   });
 }
 
-export type AcceptResult = { ok: true; userId: string } | { ok: false; error: string };
+export type AcceptResult = { ok: true; userId: string; clientId: string } | { ok: false; error: string };
 
 export async function acceptInvite(token: string, name: string, password: string): Promise<AcceptResult> {
   const pw = validatePassword(password);
@@ -144,10 +167,30 @@ export async function acceptInvite(token: string, name: string, password: string
     });
     if (!out) return { ok: false, error: "This invite is invalid or has expired." };
     await audit({ clientId: out.clientId, actor: { type: "user", id: out.userId }, action: "member.join" });
-    return { ok: true, userId: out.userId };
+    return { ok: true, ...out };
   } catch (err) {
     if (err instanceof Error && err.message === "exists") return { ok: false, error: "An account with this email already exists. Sign in instead." };
     console.error("[invite] accept failed", err);
     return { ok: false, error: "Could not accept the invite." };
   }
+}
+
+/** Adds the workspace to a login that exists. The caller has checked who they are; the invite must be for that address. */
+export async function joinWithInvite(token: string, userId: string): Promise<AcceptResult> {
+  const clientId = await tx(async (db) => {
+    await db.query(`SELECT set_config('app.invite_lookup','on',true)`);
+    const inv = (await db.query<{ client_id: string; role: string }>(
+      `UPDATE invites SET accepted_at = now()
+        WHERE token_hash=$1 AND accepted_at IS NULL AND expires_at > now()
+          AND lower(email) = (SELECT lower(email) FROM users WHERE id=$2)
+        RETURNING client_id, role`, [hashInviteToken(token), userId])).rows[0];
+    if (!inv) return null;
+    await setTenant(db, inv.client_id);
+    // Already in the team: keep the role they have.
+    await db.query(`INSERT INTO memberships (user_id, client_id, role) VALUES ($1,$2,$3) ON CONFLICT (user_id, client_id) DO NOTHING`, [userId, inv.client_id, inv.role]);
+    return inv.client_id;
+  });
+  if (!clientId) return { ok: false, error: "This invite is for another address, or has expired." };
+  await audit({ clientId, actor: { type: "user", id: userId }, action: "member.join" });
+  return { ok: true, userId, clientId };
 }

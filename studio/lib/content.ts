@@ -8,7 +8,7 @@ import { checkCompliance, ensureDisclosures } from "./compliance";
 import { recordCost } from "./costs";
 import { clip } from "./agents/platforms";
 import { packFor, workspaceLabel } from "./industries";
-import { createPost, POSTIZ_MOCK, type PostizTarget } from "./postiz";
+import { accountPlatform, createPost, postizMock, type PostizTarget } from "./postiz";
 import { getContent } from "./queries";
 import { renderSlideshow } from "./render";
 import { mediaUrl, putObject } from "./storage";
@@ -199,21 +199,22 @@ export async function publishItem(
   item: ContentItem,
 ): Promise<{ postizId: string; targets: number; mode: string }> {
   const { many, sql } = bindTenant(client.id);
-  const accounts = await many<{ platform: string; postiz_integration_id: string }>(
-    `SELECT platform, postiz_integration_id
+  const accounts = await many<{ platform: string; postiz_integration_id: string; postiz_provider: string }>(
+    `SELECT platform, postiz_integration_id, postiz_provider
        FROM social_accounts
       WHERE client_id = $1 AND platform = ANY($2)`,
-    [client.id, item.platform_targets],
+    [client.id, item.platform_targets.map(accountPlatform)],
   );
   const byPlatform = new Map(accounts.map((a) => [a.platform, a]));
 
   const targets: PostizTarget[] = [];
   for (const platform of item.platform_targets) {
-    const account = byPlatform.get(platform);
+    const account = byPlatform.get(accountPlatform(platform));
     if (!account) continue;
-    if (!account.postiz_integration_id && !POSTIZ_MOCK) continue;
+    if (!account.postiz_integration_id && !postizMock()) continue;
     targets.push({
       integrationId: account.postiz_integration_id || `mock-${platform}`,
+      provider: account.postiz_provider,
       platform,
       content: platformText(item, platform),
       mediaUrls: item.media_key ? [mediaUrl(item.media_key)] : [],
@@ -236,7 +237,7 @@ export async function publishItem(
         SET status = 'scheduled', postiz_post_id = $2,
             metrics_jsonb = coalesce(metrics_jsonb, '{}'::jsonb) || $3::jsonb
       WHERE id = $1`,
-    [item.id, result.id, JSON.stringify({ postiz_mode: result.mode })],
+    [item.id, result.ids.join(","), JSON.stringify({ postiz_mode: result.mode })],
   );
 
   await recordCost({
@@ -248,7 +249,7 @@ export async function publishItem(
   });
 
   await meterLegacy(client.id, "publish", item.id, "outcome.post_published", targets.length);
-  return { postizId: result.id, targets: targets.length, mode: result.mode };
+  return { postizId: result.ids.join(","), targets: targets.length, mode: result.mode };
 }
 
 export async function approve(
@@ -414,7 +415,7 @@ export async function markPublishedFromWebhook(
         SET status = 'published',
             metrics_jsonb = coalesce(metrics_jsonb, '{}'::jsonb) || $2::jsonb,
             updated_at = now()
-      WHERE postiz_post_id = $1`,
+      WHERE $1 = ANY(string_to_array(postiz_post_id, ','))`,
     [postizPostId, JSON.stringify(payload)],
   );
 }

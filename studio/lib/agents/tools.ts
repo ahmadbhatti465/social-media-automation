@@ -4,7 +4,7 @@ import { completeJson, type LlmUsage } from "../llm";
 import { generateImage, MOCK_MODE } from "../ai";
 import { recordCost } from "../costs";
 import { putObject, mediaUrl } from "../storage";
-import { createPost, POSTIZ_MOCK } from "../postiz";
+import { accountPlatform, createPost, postizMock } from "../postiz";
 import { getWorkspace } from "../queries";
 import { withTenant } from "../tenant";
 import { researchTopics } from "./research";
@@ -12,7 +12,7 @@ import { samplePost } from "./samples";
 import { gate, type RiskTier, type WorkspacePolicy } from "./risk";
 import { logStep, timed, type Role } from "./steps";
 import { clip, limitFor } from "./platforms";
-import { RateLimitedError, withRetry } from "./retry";
+import { withRetry } from "./retry";
 import { adapterFor } from "../platforms";
 import { getConnection } from "../platforms/connections";
 import { PlatformError } from "../platforms/types";
@@ -103,23 +103,15 @@ export const TOOLS = {
         const r = await adapterFor(i.platform)!.publish(conn, { text: i.content, mediaUrl: i.mediaUrls[0], idempotencyKey: i.idempotencyKey });
         return { output: { externalId: r.externalId, mode: "native", warnings: r.warnings } };
       }
-      const integrationId = await withTenant(ctx.clientId, async (db) => {
-        const { rows } = await db.query<{ postiz_integration_id: string }>(
-          `SELECT postiz_integration_id FROM social_accounts WHERE client_id=$1 AND platform=$2 LIMIT 1`,
-          [ctx.clientId, i.platform],
-        );
-        return rows[0]?.postiz_integration_id ?? (POSTIZ_MOCK ? `mock-${i.platform}` : "");
-      });
-      if (!integrationId) throw Object.assign(new Error(`no connected ${i.platform} account`), { retryable: false });
-      try {
-        const r = await createPost([{ integrationId, platform: i.platform, content: i.content, mediaUrls: i.mediaUrls }], new Date(i.scheduledAt));
-        return { output: { externalId: r.id, mode: r.mode } };
-      } catch (e) {
-        const msg = (e as Error).message;
-        if (/failed: 429/.test(msg)) throw new RateLimitedError();
-        if (/failed: 5\d\d/.test(msg)) throw Object.assign(e as Error, { retryable: true });
-        throw e;
-      }
+      const account = await withTenant(ctx.clientId, async (db) => (await db.query<{ postiz_integration_id: string; postiz_provider: string }>(
+        `SELECT postiz_integration_id, postiz_provider FROM social_accounts WHERE client_id=$1 AND platform=$2 AND postiz_integration_id <> ''`,
+        [ctx.clientId, accountPlatform(i.platform)])).rows[0]);
+      if (!account && !postizMock()) throw Object.assign(new Error(`no connected ${i.platform} account`), { retryable: false });
+      const r = await createPost([{
+        integrationId: account?.postiz_integration_id ?? `mock-${i.platform}`, provider: account?.postiz_provider ?? "",
+        platform: i.platform, content: i.content, mediaUrls: i.mediaUrls,
+      }], new Date(i.scheduledAt));
+      return { output: { externalId: r.ids[0], mode: r.mode === "live" ? "postiz" : r.mode } };
     },
   } satisfies ToolDef<any, { externalId: string; mode: string; warnings?: string[] }>,
 
@@ -133,7 +125,7 @@ export const TOOLS = {
         const m = await adapterFor(i.platform)!.metrics(conn, i.externalId);
         return { output: { ...m, leads: 0 } }; // leads are not reported by platforms; attribute them via your CRM
       }
-      if (!POSTIZ_MOCK) throw new Error(`no native ${i.platform} connection — connect the account to read metrics`);
+      if (!postizMock()) throw new Error(`no native ${i.platform} connection — connect the account to read metrics`);
       const n = parseInt(i.postId.slice(0, 4), 16);
       return { output: { impressions: 800 + (n % 400), reach: 600 + (n % 300), clicks: 20 + (n % 40), engagements: 50 + (n % 80), leads: n % 5, partial: [] as string[] } };
     },

@@ -19,7 +19,9 @@ const appUrl = () => (process.env.APP_URL || "http://localhost:3000").replace(/\
 async function ownerCtx() {
   const user = await requireUser();
   if (!can(user.role, "manage_billing")) back("error=" + encodeURIComponent("Only the workspace owner can manage billing."));
-  return { user, client: await resolveClient(user) };
+  const client = await resolveClient(user);
+  if (client.managed) back("error=" + encodeURIComponent("Your service is invoiced directly, so there is nothing to pay here."));
+  return { user, client };
 }
 
 export async function startCheckoutAction(fd: FormData): Promise<void> {

@@ -80,7 +80,26 @@ const BUSINESS: Sample = {
 const forIndustry = (industry: string): Sample => (packFor(industry).hasListings ? PROPERTY : BUSINESS);
 
 export const sampleTopics = (industry: string) => forIndustry(industry).topics;
-export const samplePost = (hook: string): SamplePost | undefined => [...PROPERTY.posts, ...BUSINESS.posts].find((p) => p.hook === hook);
+export const samplePost = (hook: string): SamplePost | undefined => {
+  const p = [...PROPERTY.posts, ...BUSINESS.posts].find((x) => hook === x.hook || hook.endsWith(`: ${x.hook}`));
+  return p && (hook === p.hook ? p : { ...p, hook, body: `${hook}\n\n${p.body}` });
+};
+
+/** A month from the same four posts, told apart by their subject. */
+export function sampleMonth(industry: string, slots: { slot: number; platform: string; theme: string }[]) {
+  const { summary, posts } = forIndustry(industry);
+  const used = new Set<string>();
+  return {
+    summary,
+    posts: slots.map((s, i) => {
+      const { hook, angle, rationale } = posts[i % posts.length]!;
+      let mine = i < posts.length ? hook : `${s.theme || "More from us"}: ${hook}`;
+      for (let n = 2; used.has(mine); n++) mine = `${s.theme || "More from us"}, part ${n}: ${hook}`;
+      used.add(mine);
+      return { slot: s.slot, hook: mine, angle, rationale, format: "text", hour: 9 + (i % 3) * 3 };
+    }),
+  };
+}
 
 /** Two posts for each platform, a day or two apart, and no post twice until all four are used. */
 export function samplePlan(industry: string, platforms: string[], days: number) {

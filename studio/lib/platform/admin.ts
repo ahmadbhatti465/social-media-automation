@@ -43,10 +43,10 @@ export async function listWorkspaces(search: string, page: number): Promise<{ ro
   return tx(async (db) => {
     await db.query(`SELECT set_config('app.system','on',true)`);
     const base = (await db.query<WorkspaceRow>(
-      `SELECT c.id, c.name, c.slug, c.status, c.created_at, coalesce(s.plan_code,'free') AS plan, s.status AS sub_status,
-              (SELECT max(u.last_login_at) FROM users u WHERE u.client_id=c.id) AS last_login
+      `SELECT c.id, c.name, c.slug, c.status, c.created_at, coalesce(s.plan_code, CASE WHEN c.managed THEN 'managed' ELSE 'free' END) AS plan, s.status AS sub_status,
+              (SELECT max(u.last_login_at) FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.client_id=c.id) AS last_login
          FROM clients c LEFT JOIN subscriptions s ON s.client_id = c.id
-        WHERE $1 = '%%' OR c.name ILIKE $1 OR c.slug ILIKE $1 OR c.id::text = $2 OR EXISTS (SELECT 1 FROM users u WHERE u.client_id=c.id AND u.email ILIKE $1)
+        WHERE $1 = '%%' OR c.name ILIKE $1 OR c.slug ILIKE $1 OR c.id::text = $2 OR EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.client_id=c.id AND u.email ILIKE $1)
         ORDER BY c.created_at DESC LIMIT $3 OFFSET $4`, [like, search.trim(), PAGE_SIZE + 1, page * PAGE_SIZE])).rows;
     const rows = base.slice(0, PAGE_SIZE);
     // Run data stays behind tenant isolation, so step into each listed workspace in turn.
@@ -93,13 +93,13 @@ export async function getWorkspace(clientId: string) {
   return { ...head, billing, capacity, halt, errors, ...detail };
 }
 
-async function mustExist(clientId: string): Promise<{ name: string; status: string }> {
+export async function mustExist(clientId: string): Promise<{ name: string; status: string }> {
   const c = /^[0-9a-f-]{36}$/i.test(clientId) ? await asSystem(async (db) => (await db.query<{ name: string; status: string }>(`SELECT name, status FROM clients WHERE id=$1`, [clientId])).rows[0]) : undefined;
   if (!c) throw new Error("Workspace not found.");
   return c;
 }
 /** What the customer sees in their own audit log: that the platform did it, not which person. */
-const tell = (clientId: string, action: string, meta: Record<string, unknown> = {}) => audit({ clientId, actor: { type: "system", id: "platform-support" }, action, meta });
+export const tell = (clientId: string, action: string, meta: Record<string, unknown> = {}) => audit({ clientId, actor: { type: "system", id: "platform-support" }, action, meta });
 
 /** Stops (or resumes) all agent work and API access. Existing data is untouched. */
 export async function setWorkspaceSuspended(op: Operator, clientId: string, suspended: boolean, reason: string): Promise<void> {

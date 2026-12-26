@@ -2,6 +2,7 @@ import { audit } from "@/lib/audit";
 import { hasRole } from "@/lib/rbac";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
+import { roleIn } from "@/lib/workspaces";
 import { adapterFor } from "@/lib/platforms";
 import { saveConnection } from "@/lib/platforms/connections";
 import { cookieName, redirectUri, verifyState } from "@/lib/platforms/oauth";
@@ -33,7 +34,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
   let saved: { nonce?: string; verifier?: string } = {};
   try { saved = JSON.parse(decodeURIComponent(cookie?.slice(cookieName(platform).length + 1) ?? "{}")); } catch { /* fallthrough */ }
   const user = await getSessionUser();
-  if (!user || user.id !== state.userId || !hasRole(user.role, "admin") || saved.nonce !== state.nonce || !saved.verifier) {
+  if (!user || user.id !== state.userId || !hasRole(await roleIn(user.id, state.clientId), "admin") || saved.nonce !== state.nonce || !saved.verifier) {
     return fail("The connection could not be verified. Please try again.");
   }
 

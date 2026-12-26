@@ -2,6 +2,7 @@ import { one } from "../db";
 import { sendEmail } from "../email";
 import { isRtl } from "../locale";
 import { sign, signatureOk } from "../secret";
+import { tOne } from "../tenant";
 import type { Client } from "../types";
 import { emailFooter } from "./messages";
 import { hasOptedOut, optOut } from "./gate";
@@ -39,7 +40,7 @@ export async function unsubscribe(token: string): Promise<boolean> {
 export async function emailContact(client: Client, to: string, subject: string, body: string): Promise<{ id: string; mode: "mock" | "live" }> {
   if (!client.postal_address.trim()) throw new Error("Add your business address under Settings > Calls, texts and email first. Marketing email must show it.");
   if (await hasOptedOut(client.id, "email", to)) throw new Error("This person unsubscribed.");
-  const owner = await one<{ email: string }>(`SELECT email FROM users WHERE client_id=$1 AND role='owner' ORDER BY created_at LIMIT 1`, [client.id]);
+  const owner = await tOne<{ email: string }>(client.id, `SELECT u.email FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.client_id=$1 AND m.role='owner' ORDER BY m.created_at LIMIT 1`, [client.id]);
   const token = encodeURIComponent(unsubscribeToken(client.id, to));
   const link = `${base()}/unsubscribe?t=${token}`;
   const f = emailFooter(client.content_language);

@@ -33,7 +33,7 @@ export const billingEnforced = () => process.env.BILLING_ENFORCE !== "false";
 
 /** Loads the effective plan, period, usage and access verdict inside an open tenant tx. */
 export async function loadBillingState(db: PoolClient, clientId: string, now = new Date()): Promise<BillingState> {
-  const client = (await db.query<{ status: string }>(`SELECT status FROM clients WHERE id=$1`, [clientId])).rows[0];
+  const client = (await db.query<{ status: string; managed: boolean }>(`SELECT status, managed FROM clients WHERE id=$1`, [clientId])).rows[0];
   const sub = (await db.query<{
     plan_code: string; status: string; stripe_customer_id: string | null; current_period_start: Date | null;
     current_period_end: Date | null; cancel_at_period_end: boolean; past_due_since: Date | null;
@@ -41,7 +41,7 @@ export async function loadBillingState(db: PoolClient, clientId: string, now = n
   }>(`SELECT * FROM subscriptions WHERE client_id=$1`, [clientId])).rows[0];
 
   const entitled = !!sub && (ENTITLING_STATUSES as readonly string[]).includes(sub.status);
-  const planCode = entitled ? sub!.plan_code : "free";
+  const planCode = entitled ? sub!.plan_code : client?.managed ? "managed" : "free";
   const plan = (await db.query<PlanRow>(`SELECT * FROM plans WHERE code=$1`, [planCode])).rows[0];
   if (!plan) throw new Error(`unknown plan ${planCode}`);
   const period = periodFor(now, entitled ? { start: sub!.current_period_start, end: sub!.current_period_end } : null);

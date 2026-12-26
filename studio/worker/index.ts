@@ -1,5 +1,5 @@
 /** Long-running agent worker: `npm run worker`. HTTP never runs agent steps; it only enqueues. */
-import { UnrecoverableError, Worker, type Job } from "bullmq";
+import { DelayedError, UnrecoverableError, Worker, type Job } from "bullmq";
 import { enqueueScheduled, SCHEDULE_QUEUE } from "../lib/automation/queue";
 import { isTask } from "../lib/automation/schedule";
 import { dueRuns, runScheduled } from "../lib/automation/service";
@@ -10,6 +10,10 @@ import { deliverDue } from "../lib/webhooks/service";
 import { sweepApprovals } from "../lib/runtime/approvals";
 import { enqueueRun, RUN_QUEUE } from "../lib/runtime/queue";
 import { advanceGoal } from "../lib/goals/orchestrator";
+import { RateLimitedError } from "../lib/agents/retry";
+import { sweepApprovalLinks } from "../lib/approval-links";
+import { sweepPosts } from "../lib/goals/release";
+import { syncPostiz } from "../lib/goals/postiz-sync";
 import { publishPost } from "../lib/goals/publisher";
 import { enqueueAdvance, enqueuePublish, redisConnection, ORCH_QUEUE, PUBLISH_QUEUE } from "../lib/goals/queue";
 import { captureError, pruneErrors } from "../lib/ops/errors";
@@ -19,11 +23,11 @@ import { withRemoteTrace, withSpan } from "../lib/ops/trace";
 interface JobData { clientId: string; goalId?: string; postId?: string; runId?: string; task?: string; slot?: string; trace?: Record<string, string> }
 
 /** Runs a job inside the trace that enqueued it. */
-const traced = (queue: string, fn: (job: Job<JobData>) => Promise<unknown>) => (job: Job<JobData>) =>
+const traced = (queue: string, fn: (job: Job<JobData>, token?: string) => Promise<unknown>) => (job: Job<JobData>, token?: string) =>
   withRemoteTrace(job.data.trace, () => withSpan(`process ${queue}`, {
     "messaging.system": "bullmq", "messaging.destination.name": queue, "messaging.message.id": job.id ?? "",
     "app.workspace_id": job.data.clientId, "app.attempt": job.attemptsMade + 1,
-  }, () => fn(job)));
+  }, () => fn(job, token)));
 
 async function main() {
   await startOps("studio-worker");
@@ -49,10 +53,16 @@ async function main() {
 
   const pub = new Worker<JobData>(
     PUBLISH_QUEUE,
-    traced(PUBLISH_QUEUE, async (job) => {
+    traced(PUBLISH_QUEUE, async (job, token) => {
       const { clientId, postId } = job.data as { clientId: string; postId: string };
       const final = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
-      const res = await publishPost(clientId, postId, { final });
+      let res: Awaited<ReturnType<typeof publishPost>>;
+      try { res = await publishPost(clientId, postId, { final, onTime: true }); }
+      catch (e) {
+        if (!(e instanceof RateLimitedError)) throw e;
+        await job.moveToDelayed(Date.now() + Math.max(5_000, e.retryAfterMs ?? 60_000), token); // does not use up an attempt
+        throw new DelayedError();
+      }
       // A goal that just moved to MONITORING needs an orchestrator tick.
       if (res === "published" || res === "failed") {
         const { withTenant } = await import("../lib/tenant");
@@ -120,6 +130,14 @@ async function main() {
       for (const r of await dueRuns()) await enqueueScheduled(r.clientId, r.task, r.slot);
     }),
     every("approvals", 60_000, async () => { await sweepApprovals(); }),
+    every("approval-links", 60_000, async () => {
+      const r = await sweepApprovalLinks();
+      return r.reminded || r.told ? `reminded=${r.reminded} told=${r.told}` : undefined;
+    }),
+    every("posts", 10 * 60_000, async () => {
+      const r = await sweepPosts();
+      return r.requeued || r.closed ? `requeued=${r.requeued} closed=${r.closed}` : undefined;
+    }),
     every("webhooks", Number(process.env.WEBHOOK_INTERVAL_MS ?? 10_000), async () => {
       const r = await deliverDue();
       return r.delivered || r.retried || r.failed ? `delivered=${r.delivered} retried=${r.retried} failed=${r.failed}` : undefined;
@@ -129,6 +147,8 @@ async function main() {
       const r = await reportUsage();
       return r.sent || r.failed ? `usage report sent=${r.sent} failed=${r.failed}` : undefined;
     }),
+    // What became of posts sent through Postiz, and their numbers.
+    every("postiz", Number(process.env.POSTIZ_SYNC_MS ?? 20 * 60_000), () => syncPostiz()),
     every("error-retention", 60 * 60_000, async () => { await pruneErrors(); }),
     // Audit M5: re-enqueue runs whose worker died mid-step; fail the truly stuck.
     every("stranded-runs", Number(process.env.STRANDED_SWEEP_INTERVAL_MS ?? 60_000), async () => {

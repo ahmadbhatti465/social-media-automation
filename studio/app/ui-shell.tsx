@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 
 import { Icon, type IconName } from "./(app)/components/icons";
+import { BlankGuard } from "./blank-guard";
 import { onToast, type Toast } from "./toast-store";
 
 const KIND_META: Record<Toast["kind"], { className: string; icon: IconName }> = {
@@ -49,7 +50,8 @@ export default function UIShell({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      {children}
+      <div className="page-slot">{children}</div>
+      <BlankGuard />
       <div className="toast-root" aria-live="polite" aria-label="Notifications">
         {toasts.map((t) => {
           const meta = KIND_META[t.kind];

@@ -3,9 +3,10 @@ import { APP_NAME } from "./brand";
 import { duration, usd } from "./format";
 import { packFor, workspaceLabel } from "./industries";
 import { localeFor } from "./locale";
-import { many } from "./db";
 import { weeklyReport } from "./queries";
 import { monthName, monthResults, planPrice, type Month, type MonthResults } from "./results";
+import { teamEmails, workspaceLink } from "./team";
+import { tMany } from "./tenant";
 import type { Client, WeeklyReport } from "./types";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -51,7 +52,7 @@ const row = (label: string, value: string) =>
   `<tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4"><b>${esc(label)}</b></td><td style="text-align:right;padding:10px 0;border-bottom:1px solid #e7e5e4">${esc(value)}</td></tr>`;
 
 export function monthlyEmailHtml(client: Client, r: MonthResults): string {
-  const url = `${(process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "")}/results?month=${r.month.key}`;
+  const url = workspaceLink(client.id, `/results?month=${r.month.key}`);
   return `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:600px;margin:auto;color:#1c1917">
   <h2 style="margin-bottom:4px">${esc(monthName(r.month, client))}</h2>
   <p style="color:#78716c;margin-top:0">${esc(client.name)}</p>
@@ -79,10 +80,10 @@ export async function sendMonthlyReport(client: Client, to: string[], month: Mon
   return r;
 }
 
-/** A workspace's report goes to its own owners. */
+/** A workspace's report goes to its own owners, or to the team running it until the client has joined. */
 export async function reportRecipients(clientId: string): Promise<string[]> {
-  const team = await many<{ email: string }>(`SELECT email FROM users WHERE client_id = $1 AND role IN ('owner','client')`, [clientId]);
-  return team.map((u) => u.email);
+  const owners = await tMany<{ email: string }>(clientId, `SELECT u.email FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.client_id=$1 AND m.role IN ('owner','client') ORDER BY m.created_at`, [clientId]);
+  return owners.length ? owners.map((u) => u.email) : teamEmails(clientId);
 }
 
 export async function sendWeeklyReport(

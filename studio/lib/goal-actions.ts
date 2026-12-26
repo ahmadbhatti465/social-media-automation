@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after as afterResponse } from "next/server";
+import { cancelLink, sendForApproval } from "./approval-links";
 import { audit } from "./audit";
 import { assertCanRun } from "./billing/entitlements";
 import { requireUser } from "./auth";
@@ -10,7 +11,7 @@ import { hasRole, type RoleName } from "./rbac";
 import { resolveClient } from "./queries";
 import { withTenant } from "./tenant";
 import { enqueueAdvance } from "./goals/queue";
-import { approvePost, editPost, regeneratePost, rejectPost, type ReviewResult } from "./goals/review";
+import { approvePost, editPost, follow, regeneratePost, rejectPost } from "./goals/review";
 import { underCostCap } from "./costs";
 import { deleteConnection } from "./platforms/connections";
 import { resolveReply } from "./goals/engage";
@@ -61,10 +62,6 @@ export async function createGoalAction(fd: FormData): Promise<void> {
   redirect(`/command-center/${id}`);
 }
 
-async function after(res: ReviewResult, clientId: string, goalId: string) {
-  if (res.advance) await enqueueAdvance(clientId, goalId, { tag: `${res.goalStatus}-${Date.now()}` });
-}
-
 async function postGoal(clientId: string, postId: string): Promise<string> {
   return withTenant(clientId, async (db) => {
     const { rows } = await db.query<{ goal_id: string }>(`SELECT goal_id FROM campaign_posts WHERE id=$1 AND client_id=$2`, [postId, clientId]);
@@ -80,12 +77,12 @@ export async function reviewPostAction(fd: FormData): Promise<void> {
   let goalId = "";
   try {
     goalId = await postGoal(client.id, postId);
-    if (op === "approve") await after(await approvePost(client.id, user.id, postId), client.id, goalId);
+    if (op === "approve") await follow(await approvePost(client.id, user.id, postId), client.id, goalId);
     else if (op === "reject" || op === "regenerate") {
       const reason = str(fd, "reason");
       // Saved first, so the new draft already follows it.
       if (reason) await learnFromReason(client.id, reason, postId);
-      await after(op === "reject" ? await rejectPost(client.id, postId) : await regeneratePost(client.id, postId), client.id, goalId);
+      await follow(op === "reject" ? await rejectPost(client.id, postId) : await regeneratePost(client.id, postId), client.id, goalId);
     }
     else if (op === "edit") {
       const body = str(fd, "body");
@@ -96,6 +93,27 @@ export async function reviewPostAction(fd: FormData): Promise<void> {
   } catch (e) { bounce(goalId ? `/command-center/${goalId}` : "/command-center", e); }
   revalidatePath(`/command-center/${goalId}`);
   redirect(`/command-center/${goalId}`);
+}
+
+/** Emails the client their approval link, or makes one to share by hand when no address is given. */
+export async function sendForApprovalAction(fd: FormData): Promise<void> {
+  const { user, client } = await scope();
+  const goalId = str(fd, "goal_id"), back = `/command-center/${encodeURIComponent(goalId)}`;
+  let q = "";
+  try {
+    const r = await sendForApproval(client.id, user.id, goalId, { name: str(fd, "name"), email: str(fd, "email") });
+    q = r.emailed ? "sent=1" : "link=1";
+  } catch (e) { bounce(back, e); }
+  revalidatePath(back);
+  redirect(`${back}?${q}`);
+}
+
+export async function cancelLinkAction(fd: FormData): Promise<void> {
+  const { user, client } = await scope();
+  const back = `/command-center/${encodeURIComponent(str(fd, "goal_id"))}`;
+  try { await cancelLink(client.id, user.id, str(fd, "link_id")); } catch (e) { bounce(back, e); }
+  revalidatePath(back);
+  redirect(back);
 }
 
 export async function saveAutopilotAction(fd: FormData): Promise<void> {

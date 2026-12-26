@@ -22,10 +22,12 @@ const pubQ = () => (pub ??= new Queue(PUBLISH_QUEUE, { connection: redisConnecti
 
 /** HTTP handlers call this and return 202; the worker does the long-running work. */
 export async function enqueueAdvance(clientId: string, goalId: string, opts: { delayMs?: number; tag?: string } = {}) {
+  if (process.env.QUEUE_DISABLED === "true") return; // tests drive the steps directly
   await orchQ().add("advance", { clientId, goalId, trace: opts.delayMs ? undefined : injectTrace() }, { delay: opts.delayMs ?? 0, jobId: `adv-${goalId}-${opts.tag ?? Date.now()}` });
 }
 
 export async function enqueuePublish(clientId: string, postId: string, at: Date) {
-  // Stable jobId = one publish job per post; replays are deduplicated by BullMQ and by the DB claim.
-  await pubQ().add("publish", { clientId, postId }, { delay: Math.max(0, at.getTime() - Date.now()), jobId: `pub-${postId}` });
+  if (process.env.QUEUE_DISABLED === "true") return;
+  // Stable jobId = one publish job per post and time; replays are deduplicated by BullMQ and by the DB claim.
+  await pubQ().add("publish", { clientId, postId }, { delay: Math.max(0, at.getTime() - Date.now()), jobId: `pub-${postId}-${at.getTime()}` });
 }

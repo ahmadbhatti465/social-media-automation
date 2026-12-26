@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { fmtDateTime } from "@/lib/format";
-import { requeueRunAction, startSupportAction, suspendAction } from "@/lib/platform/actions";
+import { fmtDateTime, titleCase } from "@/lib/format";
+import { assignChannelAction, removeChannelAction, requeueRunAction, startSupportAction, suspendAction } from "@/lib/platform/actions";
+import { assignedChannels, channelChoices } from "@/lib/platform/channels";
 import { getWorkspace } from "@/lib/platform/admin";
 import { requireOperator } from "@/lib/platform/guard";
 import { SUPPORT_MINUTES } from "@/lib/platform/support";
@@ -17,13 +18,18 @@ export default async function WorkspacePage({ params, searchParams }: { params: 
   const { id } = await params;
   const w = await getWorkspace(id);
   if (!w) notFound();
+  const sp = await searchParams;
+  const mine = await assignedChannels(id);
+  // Asked only on request: each look at Postiz uses up part of its hourly allowance.
+  const asked = sp.channels === "1" && op.level === "admin";
+  const found = asked ? await channelChoices().then((list) => ({ list, error: "" }), (e) => ({ list: [], error: (e as Error).message })) : null;
   const suspended = w.client.status !== "active";
   const hidden = <input type="hidden" name="client_id" value={id} />;
   const u = w.capacity.usage, l = w.capacity.limits;
   return (
     <>
       <div className="page-head"><div><h1>{w.client.name} {suspended ? <span className="badge badge-danger">{w.client.status === "paused" ? "suspended" : w.client.status}</span> : null}</h1><p className="tiny"><code>{id}</code> · created {fmtDateTime(w.client.created_at)}</p></div></div>
-      <Notice sp={await searchParams} />
+      <Notice sp={sp} />
       {!w.billing.access.canRun ? <div className="notice notice-warn">Agents can&apos;t run: {w.billing.access.reason}</div> : null}
       {w.halt.halted ? <div className="notice notice-warn">The customer halted all agents{w.halt.reason ? `: ${w.halt.reason}` : "."}</div> : null}
 
@@ -52,6 +58,32 @@ export default async function WorkspacePage({ params, searchParams }: { params: 
                 <input className="input" name="reason" required minLength={5} maxLength={300} placeholder="Reason (the customer can see it)" aria-label="Reason" />
                 <button className={`btn ${suspended ? "" : "btn-danger"}`} type="submit">{suspended ? "Reactivate workspace" : "Suspend workspace"}</button></form></>
           ) : null}
+        </section>
+
+        <section className="card" id="channels"><div className="card-head"><h3>Publishing channels</h3></div>
+          <div className="card-pad stack">
+            <ul className="stack tiny">
+              {mine.map((a) => (
+                <li key={a.platform} className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+                  <span><strong>{titleCase(a.platform)}</strong> {a.handle} {a.problem ? <span className="badge badge-danger">{a.problem}</span> : <span className="badge badge-ok">connected</span>}</span>
+                  {op.level === "admin" ? <form action={removeChannelAction}>{hidden}<input type="hidden" name="platform" value={a.platform} /><button className="btn btn-ghost btn-sm" type="submit">Remove</button></form> : null}
+                </li>
+              ))}
+              {!mine.length ? <li className="faint">None through Postiz yet. Accounts the customer connected directly are in their Command Center.</li> : null}
+            </ul>
+            {found?.error ? <p className="tiny danger-text" role="alert">{found.error}</p> : null}
+            {found && !found.error ? <p className="tiny" role="status">Postiz answered. {found.list.length} {found.list.length === 1 ? "channel" : "channels"} connected there.</p> : null}
+            {found?.list.some((c) => !c.takenBy && c.platform) ? (
+              <form action={assignChannelAction} className="row" style={{ gap: 8, flexWrap: "wrap" }}>{hidden}
+                <select className="select" name="channel" required aria-label="Channel" defaultValue="" style={{ flex: 1, minWidth: 200 }}>
+                  <option value="" disabled>Choose a channel that belongs to {w.client.name}</option>
+                  {found.list.filter((c) => !c.takenBy && c.platform).map((c) => <option key={c.id} value={c.id}>{titleCase(c.platform!)}: {c.name}{c.handle ? ` (${c.handle})` : ""}{c.problem ? `, ${c.problem.toLowerCase()}` : ""}</option>)}
+                </select>
+                <button className="btn btn-primary" type="submit">Connect</button>
+              </form>
+            ) : found && !found.error ? <p className="tiny faint">No free channel. Add the client&apos;s account in Postiz first.</p> : null}
+            {op.level === "admin" ? <p><Link className="btn btn-sm" href={`/admin/workspaces/${id}?channels=1#channels`} prefetch={false}>{found ? "Check again" : "Test Postiz and show channels"}</Link></p> : null}
+          </div>
         </section>
 
         <section className="card"><div className="card-head"><h3>Open runs</h3></div>

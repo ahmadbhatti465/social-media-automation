@@ -19,7 +19,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <span className="tiny faint">{op.email} · {op.level}</span>
           <Link className="btn btn-ghost btn-sm" href="/">Back to app</Link>
         </nav>
-        {children}
+        <div className="page-slot">{children}</div>
       </div>
     </main>
   );

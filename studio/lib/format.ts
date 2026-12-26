@@ -85,7 +85,7 @@ export function truncate(text: string, n: number): string {
 }
 
 /** Names that do not follow the rule. */
-const NAMES: Record<string, string> = { linkedin: "LinkedIn", tiktok: "TikTok", youtube: "YouTube", gbp: "Google Business Profile", dm: "DM" };
+const NAMES: Record<string, string> = { meta: "Facebook", linkedin: "LinkedIn", tiktok: "TikTok", youtube: "YouTube", gbp: "Google Business Profile", dm: "DM" };
 
 export function titleCase(text: string): string {
   const name = NAMES[text.toLowerCase()];

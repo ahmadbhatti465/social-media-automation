@@ -29,7 +29,7 @@ export interface MonthResults {
   month: Month; published: number; visits: number; leads: number; leadsFromPosts: number; bookings: number; won: number;
   posts: PostResult[]; best: { id: string; goal_id: string; hook: string; platform: string; why: string } | null;
   /** The plan as it is now. We do not know what was paid in a past month, so nothing here claims to. */
-  plan: { name: string; cents: number; currency: string };
+  plan: { name: string; cents: number; currency: string; /** Invoiced outside the app, so the price is not known here. */ invoiced?: boolean };
   costPerLead: string;
 }
 
@@ -74,10 +74,10 @@ export async function monthResults(client: Client, month: Month): Promise<MonthR
   const leads = totals?.leads ?? 0;
   return {
     month, published: 0, visits: 0, leadsFromPosts: 0, bookings: 0, won: 0, ...totals, leads, posts, best: bestPost(posts),
-    plan: { name: billing.plan.name, cents, currency },
+    plan: { name: billing.plan.name, cents, currency, invoiced: billing.plan.code === "managed" },
     costPerLead: cents && leads ? priceText(Math.round(cents / leads), currency, client.country) : "",
   };
 }
 
 export const planPrice = (r: Pick<MonthResults, "plan">, client: Pick<Client, "country">): string =>
-  r.plan.cents ? `${r.plan.name}, ${priceText(r.plan.cents, r.plan.currency, client.country)} a month` : `${r.plan.name}, no cost`;
+  r.plan.cents ? `${r.plan.name}, ${priceText(r.plan.cents, r.plan.currency, client.country)} a month` : `${r.plan.name}, ${r.plan.invoiced ? "invoiced directly" : "no cost"}`;

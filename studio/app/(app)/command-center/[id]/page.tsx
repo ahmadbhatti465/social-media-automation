@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { replyAction, reviewPostAction } from "@/lib/goal-actions";
+import { approvalUrl, isOpen, linksOf, shareText, whatsappUrl } from "@/lib/approval-links";
+import { cancelLinkAction, replyAction, reviewPostAction, sendForApprovalAction } from "@/lib/goal-actions";
+import { hasRole } from "@/lib/rbac";
 import { withTenant } from "@/lib/tenant";
 import { requireUser } from "@/lib/auth";
 import { resolveClient } from "@/lib/queries";
@@ -15,17 +17,21 @@ import { AgentStream } from "./stream";
 
 export const dynamic = "force-dynamic";
 
-export default async function GoalPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function GoalPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { id } = await params;
+  const sp = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const user = await requireUser();
   const client = await resolveClient(user);
   const goal = await getGoal(client.id, id);
   if (!goal) notFound();
-  const [posts, cost, replies] = await Promise.all([
-    goalPosts(client.id, id), goalCostUsd(client.id, id),
+  const [posts, cost, links, replies] = await Promise.all([
+    goalPosts(client.id, id), goalCostUsd(client.id, id), linksOf(client.id, id),
     withTenant(client.id, async (db) => (await db.query(`SELECT * FROM comment_replies WHERE goal_id=$1 AND status <> 'skipped' ORDER BY created_at DESC LIMIT 50`, [id])).rows),
   ]);
+  const forClient = posts.filter((p) => isOpen({ ...p, passed: !!p.critic_json?.passed })).length;
+  const asked = posts.filter((p) => p.approval_status === "pending" && p.change_requested_at && !p.change_done_at).length;
+  const canSend = hasRole(user.role, "editor");
   const published = posts.filter((p) => p.publish_status === "published");
   const sum = (k: string) => published.reduce((a, p) => a + Number(p[k] ?? 0), 0);
   const eng = sum("impressions") ? ((sum("engagements") / sum("impressions")) * 100).toFixed(1) : "0.0";
@@ -60,6 +66,48 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
         </section>
       ) : null}
 
+      {posts.length && (goal.status === "AWAITING_APPROVAL" || links.length) ? (
+        <section className="card section-top" id="client-approval">
+          <div className="card-head"><h3>Client approval</h3></div>
+          <div className="card-pad stack">
+            {sp.sent ? <p className="notice notice-ok" role="status">Sent. You will get an email when they answer.</p> : null}
+            {sp.link ? <p className="notice notice-ok" role="status">The link is ready. Share it yourself with the buttons below.</p> : null}
+            {asked ? <p className="notice notice-warn">{asked} {asked === 1 ? "post needs" : "posts need"} a change the client asked for. Edit or regenerate it below, then send the link again.</p> : null}
+            {links.map((l) => {
+              const over = new Date(l.expires_at) < new Date();
+              const text = shareText(client.name, forClient || 1, l.id);
+              // They answered everything, and since then a post was changed for them: it has to be sent back.
+              const back = !over && !!l.finished_at && forClient > 0;
+              return (
+                <div key={l.id} className="stack">
+                  <p className="tiny"><strong>{l.name || l.email || "Shared by hand"}</strong>{l.name && l.email ? ` · ${l.email}` : ""} · {over ? "expired" : back ? `${forClient} changed ${forClient === 1 ? "post is" : "posts are"} waiting to go back to them` : l.finished_at ? "has answered everything" : `sent ${fmtDateTime(l.sent_at, client)}`}{l.reminders ? ` · ${l.reminders} ${l.reminders === 1 ? "reminder" : "reminders"}` : ""}</p>
+                  {canSend && !over ? <>
+                    <input className="input" readOnly value={approvalUrl(l.id)} aria-label="Approval link" dir="ltr" />
+                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      {forClient && !back ? <a className="btn btn-sm" href={whatsappUrl(text)} target="_blank" rel="noopener noreferrer">Send on WhatsApp</a> : null}
+                      <a className="btn btn-sm" href={approvalUrl(l.id)} target="_blank" rel="noopener noreferrer">See what they see</a>
+                      {forClient ? <form action={sendForApprovalAction}><input type="hidden" name="goal_id" value={id} /><input type="hidden" name="name" value={l.name} /><input type="hidden" name="email" value={l.email} /><button className={back ? "btn btn-primary btn-sm" : "btn btn-sm"} type="submit">{back ? `Send back to ${l.name || l.email || "the client"}` : l.email ? "Email it again" : "Give 14 more days"}</button></form> : null}
+                      <form action={cancelLinkAction}><input type="hidden" name="goal_id" value={id} /><input type="hidden" name="link_id" value={l.id} /><button className="btn btn-ghost btn-sm" type="submit">Cancel link</button></form>
+                    </div>
+                  </> : null}
+                </div>
+              );
+            })}
+            {canSend && forClient ? (
+              <form action={sendForApprovalAction} className="stack">
+                <input type="hidden" name="goal_id" value={id} />
+                <p className="tiny">{forClient} {forClient === 1 ? "post is" : "posts are"} ready for the client. They approve on their phone, without signing in. Read the posts yourself first.</p>
+                <div className="form-row">
+                  <label className="label">Client&apos;s name<input className="input" name="name" maxLength={80} autoComplete="off" /></label>
+                  <label className="label">Email, or leave empty to share it yourself<input className="input" name="email" type="email" maxLength={254} autoComplete="off" /></label>
+                </div>
+                <div><button className={links.length ? "btn" : "btn btn-primary"} type="submit">{links.length ? "Send to another person" : "Send for approval"}</button></div>
+              </form>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
       <section className="card section-top">
         <div className="card-head"><h3>Content queue</h3></div>
         <div className="card-pad stack">
@@ -71,9 +119,9 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
                 <div className="row" style={{ justifyContent: "space-between" }}>
                   <strong>{titleCase(p.platform)} · {p.scheduled_at ? fmtDateTime(p.scheduled_at, client) : "unscheduled"}</strong>
                   <span>
-                    <span className="badge badge-warn">High risk</span>{" "}
-                    <span className={`badge ${p.approval_status === "approved" ? "badge-ok" : p.approval_status === "rejected" ? "badge-danger" : "badge-outline"}`}>{p.approval_status}</span>{" "}
-                    {p.publish_status !== "none" ? <span className="badge badge-accent">{p.publish_status}</span> : null}
+                    <span className={`badge ${p.approval_status === "approved" ? "badge-ok" : p.approval_status === "rejected" ? "badge-danger" : "badge-outline"}`}>{p.approval_status === "pending" ? "needs approval" : p.approval_status}</span>{" "}
+                    {p.publish_status !== "none" ? <span className="badge badge-accent">{p.publish_status === "queued" ? "scheduled" : p.publish_status}</span> : null}
+                    {p.post_url ? <> <a href={p.post_url} target="_blank" rel="noopener noreferrer" className="tiny">See it</a></> : null}
                   </span>
                 </div>
                 {p.media_url ? <img src={p.media_url} alt="" style={{ maxWidth: 220, borderRadius: 10 }} /> : null}
@@ -81,6 +129,7 @@ export default async function GoalPage({ params }: { params: Promise<{ id: strin
                   <p className="tiny"><span className={`badge ${p.critic_json.voice >= VOICE_OK ? "badge-ok" : "badge-warn"}`}>Sounds like you: {p.critic_json.voice} of 100</span> {p.critic_json.voice < 90 ? p.critic_json.voiceNote : ""}</p>
                 ) : null}
                 <p className="tiny"><em>Why the agent wrote this:</em> {p.rationale}</p>
+                {p.change_requested_at && p.approval_status === "pending" ? <p className={`notice ${p.change_done_at ? "" : "notice-warn"}`}>{p.change_done_at ? "Changed after the client asked" : "The client asked"}: &ldquo;{p.change_note}&rdquo;</p> : null}
                 {issues.length ? <p className="tiny danger-text">Failed brand check: {issues.join("; ")}</p> : null}
                 {reviewable ? (
                   <form action={reviewPostAction} className="stack">

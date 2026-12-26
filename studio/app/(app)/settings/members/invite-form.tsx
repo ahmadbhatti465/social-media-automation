@@ -14,7 +14,7 @@ export function InviteForm({ roles }: { roles: string[] }) {
       </select>
       <button className="btn btn-primary" type="submit" disabled={pending}>{pending ? "Sending…" : "Send invite"}</button>
       {state.error ? <p className="tiny danger-text" role="alert">{state.error}</p> : null}
-      {state.link ? <p className="tiny">Invite link (also emailed): <code style={{ wordBreak: "break-all" }}>{state.link}</code></p> : null}
+      {state.link ? <p className="tiny">{state.emailed ? "Invite link (also emailed):" : "The email could not be sent. Pass on this invite link yourself:"} <code style={{ wordBreak: "break-all" }}>{state.link}</code></p> : null}
     </form>
   );
 }

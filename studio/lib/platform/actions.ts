@@ -8,6 +8,7 @@ import { supportCookieOptions } from "../auth";
 import { setErrorStatus } from "../ops/errors";
 import { removeJob, retryJob, setQueuePaused } from "../ops/queues";
 import { recordPlatform, requeueRun, setWorkspaceSuspended, startSupportSession } from "./admin";
+import { assignChannel, removeChannel } from "./channels";
 import { requireOperator } from "./guard";
 import { SUPPORT_COOKIE } from "./support";
 
@@ -52,6 +53,18 @@ export async function suspendAction(fd: FormData): Promise<void> {
   const op = await requireOperator("admin");
   const id = str(fd, "client_id"), suspend = str(fd, "suspend") === "1";
   await run(`/admin/workspaces/${encodeURIComponent(id)}`, suspend ? "Workspace suspended." : "Workspace reactivated.", () => setWorkspaceSuspended(op, id, suspend, str(fd, "reason")));
+}
+
+export async function assignChannelAction(fd: FormData): Promise<void> {
+  const op = await requireOperator("admin");
+  const id = str(fd, "client_id");
+  await run(`/admin/workspaces/${encodeURIComponent(id)}`, "Channel connected. Posts for this workspace now go there.", async () => { await assignChannel(op, id, str(fd, "channel")); });
+}
+
+export async function removeChannelAction(fd: FormData): Promise<void> {
+  const op = await requireOperator("admin");
+  const id = str(fd, "client_id");
+  await run(`/admin/workspaces/${encodeURIComponent(id)}`, "Channel removed.", () => removeChannel(op, id, str(fd, "platform")));
 }
 
 export async function requeueRunAction(fd: FormData): Promise<void> {

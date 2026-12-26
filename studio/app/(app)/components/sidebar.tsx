@@ -14,17 +14,21 @@ import { isActive, Nav } from "../nav";
 import { Icon } from "./icons";
 import { SearchTrigger } from "./command-palette";
 import { ThemeToggle } from "./theme-toggle";
+import { StaleTab, WorkspaceSwitch, type SwitchItem } from "./workspace-switch";
 
 interface AppFrameProps {
   user: { name?: string | null; email?: string | null; role?: string };
-  client: { name?: string | null; brokerage?: string | null; industry?: string };
+  client: { id: string; name?: string | null; brokerage?: string | null; industry?: string };
   pending: number;
   items: NavItem[];
+  workspaces: SwitchItem[];
+  /** The workspace chosen when this page was made. */
+  seen: string;
   children: React.ReactNode;
 }
 
 /** Sidebar, top bar and content column. Below 980px the sidebar becomes a drawer. */
-export function AppFrame({ user, client, pending, items, children }: AppFrameProps) {
+export function AppFrame({ user, client, pending, items, workspaces, seen, children }: AppFrameProps) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -83,6 +87,8 @@ export function AppFrame({ user, client, pending, items, children }: AppFramePro
           </button>
         </div>
 
+        {workspaces.length > 1 ? <WorkspaceSwitch key={client.id} current={{ id: client.id, name: client.name ?? "" }} items={workspaces} /> : null}
+
         <div className="sidebar-scroll">
           <Nav items={items} onNavigate={() => setOpen(false)} />
         </div>
@@ -136,6 +142,7 @@ export function AppFrame({ user, client, pending, items, children }: AppFramePro
         </header>
         {children}
       </main>
+      <StaleTab seen={seen} current={{ id: client.id, name: client.name ?? "" }} />
     </div>
   );
 }

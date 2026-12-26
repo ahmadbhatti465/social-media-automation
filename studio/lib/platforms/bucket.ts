@@ -13,6 +13,10 @@ const DEFAULTS: Record<string, BucketSpec> = {
   x: { capacity: 5, refillPerSec: 0.05 },
   instagram: { capacity: 8, refillPerSec: 0.1 },
   meta: { capacity: 10, refillPerSec: 0.5 },
+  // Postiz allows 30 requests an hour: a burst of 10, then 20 an hour.
+  postiz: { capacity: 10, refillPerSec: 20 / 3600 },
+  // Reading numbers may use part of it, never the share that posts need.
+  "postiz-read": { capacity: 3, refillPerSec: 9 / 3600 },
 };
 
 export function specFor(platform: string): BucketSpec {

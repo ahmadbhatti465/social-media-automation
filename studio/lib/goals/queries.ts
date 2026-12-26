@@ -6,6 +6,10 @@ export const LATEST_METRICS = `(SELECT * FROM post_metrics pm WHERE pm.post_id =
 /** The first line of post `p` as it went out, which an edit may have made different from the planned hook. */
 export const OPENING = `left(coalesce(nullif(split_part(btrim(p.body), E'\\n', 1), ''), p.hook), 200)`;
 
+/** Platforms do not report leads; our own tracked links do. */
+export const leadsFrom = (clientId: string, postId: string): Promise<number> =>
+  withTenant(clientId, async (db) => (await db.query<{ n: number }>(`SELECT count(*)::int n FROM leads d JOIN tracked_links l ON l.id=d.link_id WHERE l.post_id=$1 AND d.client_id=$2`, [postId, clientId])).rows[0].n);
+
 export interface GoalSummary {
   id: string; objective: string; platforms: string[]; status: string; created_at: Date;
   failure_reason: string; cost_usd: number; posts: number; pending: number;

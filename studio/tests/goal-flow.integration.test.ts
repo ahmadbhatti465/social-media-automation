@@ -53,10 +53,10 @@ test("goal flow: gate, idempotent publish, metering, tenant isolation", { skip: 
     let last;
     for (const p of ps.slice(0, -1)) last = await approvePost(A, null, p.id);
     assert.equal(last?.advance, false); // one still pending
+    assert.equal(last?.release.length, 1); // but what was approved is already in line
     await rejectPost(A, ps[ps.length - 1].id).then((r) => assert.equal(r.advance, true));
     assert.equal(await status(), "SCHEDULED");
-    const n = await advanceGoal(A, goalId);
-    assert.equal(n.kind, "schedule");
+    await advanceGoal(A, goalId);
     assert.equal(await status(), "PUBLISHING");
     const approved = (await posts()).filter((p) => p.approval_status === "approved");
     assert.equal(approved.length, ps.length - 1);

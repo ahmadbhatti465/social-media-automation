@@ -26,7 +26,7 @@ const client = {
   content_language: "en",
   industry: "real-estate", postal_address: "",
   monthly_cost_cap_usd: 400,
-  created_at: new Date().toISOString(),
+  managed: false, created_at: new Date().toISOString(),
 } satisfies Client;
 
 test("fair housing rules catch steering language", () => {

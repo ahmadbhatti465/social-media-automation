@@ -1,4 +1,7 @@
-import { requireUser } from "@/lib/auth";
+import { cookies } from "next/headers";
+
+import { requireUser, WORKSPACE_COOKIE } from "@/lib/auth";
+import { workspacesOf } from "@/lib/workspaces";
 import { relative } from "@/lib/format";
 import { packFor } from "@/lib/industries";
 import { pendingApprovalCount, resolveClient } from "@/lib/queries";
@@ -19,15 +22,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const runtimePending = (await listPendingApprovals(client.id).catch(() => [])).length;
 
   // Navigation extras must never take the whole app down.
-  const [setup, operator] = await Promise.all([
+  const [setup, operator, workspaces] = await Promise.all([
     can(user.role, "manage_agents") && !user.support ? getOnboarding(client.id).catch(() => null) : null,
     user.support ? null : platformLevel(user.id).catch(() => null),
+    user.support ? [] : workspacesOf(user.id).catch(() => []),
   ]);
 
+  const seen = (await cookies()).get(WORKSPACE_COOKIE)?.value.split(".")[0] ?? "";
+
   const items: NavItem[] = [
+    ...(workspaces.length > 1 || operator === "admin" ? [{ href: "/clients", label: "Clients", icon: "leads" as const }] : []),
     ...(setup && !setup.complete && !setup.dismissed ? [{ href: "/onboarding", label: "Get started", icon: "zap" as const, count: setup.remaining }] : []),
     { href: "/", label: "Overview", icon: "overview" },
     { href: "/command-center", label: "Command Center", icon: "zap" },
+    { href: "/plan", label: "Monthly plan", icon: "calendar" },
     { href: "/agents", label: "Agents", icon: "sparkles" },
     { href: "/inbox", label: "Inbox", icon: "check", count: runtimePending },
     { href: "/approvals", label: "Approvals", icon: "approvals", count: pending },
@@ -44,7 +52,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <>
-      <AppFrame user={user} client={client} pending={pending} items={items}>
+      <AppFrame user={user} client={client} pending={pending} items={items} workspaces={workspaces.map(({ id, name }) => ({ id, name }))} seen={seen}>
         <div className="content">
           {user.support ? (
             <div className="notice notice-warn row" role="status" style={{ justifyContent: "space-between", marginBottom: 16 }}>
@@ -54,7 +62,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <form action="/api/support/end" method="post"><button className="btn btn-sm" type="submit">Leave support session</button></form>
             </div>
           ) : null}
-          {children}
+          <div className="page-slot">{children}</div>
         </div>
       </AppFrame>
 

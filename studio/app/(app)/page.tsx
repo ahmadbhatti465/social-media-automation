@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Funnel } from "./components/funnel";
 import { StatCard } from "./components/stat-card";
 import { requireUser } from "@/lib/auth";
+import { attentionOf, type Problem } from "@/lib/clients";
 import { timeOfDay } from "@/lib/time";
 import { packFor } from "@/lib/industries";
 import { fmtDateTime, usd, relative, titleCase } from "@/lib/format";
@@ -35,7 +36,7 @@ export default async function DashboardPage() {
   const user = await requireUser();
   const client = await resolveClient(user);
 
-  const [pending, report, appointments, calls, hotLeads, recent, stats] =
+  const [pending, report, appointments, calls, hotLeads, recent, stats, attention] =
     await Promise.all([
       pendingApprovalCount(client.id),
       weeklyReport(client.id),
@@ -44,10 +45,12 @@ export default async function DashboardPage() {
       listLeads(client.id, { status: "qualified", limit: 4 }),
       listContent(client.id, ["pending_approval", "draft"], 3),
       analytics(client.id),
+      attentionOf(client),
     ]);
 
   const upcoming = appointments.filter((a) => new Date(a.slot_at) > new Date()).slice(0, 4);
   const { hasListings } = packFor(client.industry);
+  const posts = attention ? attention.facts.to_send + attention.facts.with_client + attention.facts.changes : 0;
   const mtd = stats.funnel?.cost_month ?? 0;
 
   return (
@@ -70,7 +73,7 @@ export default async function DashboardPage() {
       </div>
 
       <div className="grid grid-4 stat-grid stagger section">
-        <StatCard value={pending} label="Waiting for approval" sub="Nothing publishes without you" icon={<Shield />} href="/approvals" />
+        <StatCard value={pending + posts} label="Waiting for approval" sub="Nothing publishes without you" icon={<Shield />} href={!pending && attention?.facts.open_goal ? `/command-center/${attention.facts.open_goal}` : "/approvals"} />
         <StatCard
           value={report.leads_total}
           label="New leads · 7 days"
@@ -90,7 +93,7 @@ export default async function DashboardPage() {
 
       <div className="grid grid-main">
         <div className="col stagger">
-          <NeedsYouCard pending={pending} hotLeads={hotLeads} recent={recent} />
+          <NeedsYouCard pending={pending} problems={attention?.problems ?? []} hotLeads={hotLeads} recent={recent} />
           <FunnelCard rows={[
             ["Leads", stats.funnel?.leads ?? 0],
             ["Qualified", stats.funnel?.qualified ?? 0],
@@ -108,7 +111,7 @@ export default async function DashboardPage() {
   );
 }
 
-function NeedsYouCard({ pending, hotLeads, recent }: { pending: number; hotLeads: any[]; recent: any[] }) {
+function NeedsYouCard({ pending, problems, hotLeads, recent }: { pending: number; problems: Problem[]; hotLeads: any[]; recent: any[] }) {
   return (
     <section className="card">
       <div className="card-head">
@@ -121,11 +124,15 @@ function NeedsYouCard({ pending, hotLeads, recent }: { pending: number; hotLeads
         </Link>
       </div>
       <div className="card-pad list">
-        {pending === 0 && hotLeads.length === 0 ? (
+        {pending === 0 && hotLeads.length === 0 && problems.length === 0 ? (
           <p className="muted small">
             Nothing waiting. The system is working in the background.
           </p>
         ) : null}
+
+        {problems.map((p) => (
+          <Link key={p.text} href={p.href} className={`notice notice-${p.level} notice-line`}><AlertCircle size={14} /><div>{p.text}</div></Link>
+        ))}
 
         {pending > 0 ? (
           <Link href="/approvals" className="notice notice-warn notice-line">
